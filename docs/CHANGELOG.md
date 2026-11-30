@@ -86,6 +86,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `max_duration` `timeout` – 3600 s; a missing key (DeepL) or URL (LibreTranslate), a malformed key or URL, an unknown
   formality or a non-finite number throws `InvalidManualKitConfigException` before anything is sent (fail closed). The
   message and the new `error` log record name the setting, never the value; the key is masked in dumps.
+- **Endpoint guard (audit ZFI-M1).** A provider URL that is not the configured one (stored in Instance Settings or
+  returned by a host provider) must be `https://api.deepl.com` / `https://api-free.deepl.com` for DeepL, or a host in
+  the new env-only `machine_translation.allowed_hosts` for LibreTranslate (https unless the env-only `allow_http`),
+  and must resolve only to global addresses (private, loopback, link-local, CGNAT and reserved refused); the checked
+  address is pinned for the request. Refusals fail closed before the key or a text is sent.
+- Provider requests set `max_redirects: 0` (ZFI-L1). A failing settings source is logged with its exception class
+  only (ZFI-I4). `ManualKitConfig` and `MachineTranslationSettings` refuse `serialize()` and give the masked view to
+  `json_encode()` (ZFI-I1).
 - `NowoManualKitBundle::TRANSLATION_DOMAIN`; `settings.manual_kit.*` labels in the 7 locales.
 
 <a id="changed-unreleased"></a>

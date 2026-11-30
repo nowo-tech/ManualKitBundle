@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\ManualKitBundle\Settings;
 
+use JsonSerializable;
+use LogicException;
 use SensitiveParameter;
 
 use function in_array;
@@ -28,7 +30,7 @@ use function trim;
  * @author Héctor Franco Aceituno <hectorfranco@nowo.tech>
  * @copyright 2026 Nowo.tech
  */
-final readonly class MachineTranslationSettings
+final readonly class MachineTranslationSettings implements JsonSerializable
 {
     private function __construct(
         #[SensitiveParameter]
@@ -76,6 +78,26 @@ final readonly class MachineTranslationSettings
         $maxDuration = self::seconds('machine_translation.max_duration', $config->machineTranslationMaxDuration, $timeout, ManualKitSettings::MAX_DURATION);
 
         return new self($apiKey, $url, $timeout, $maxDuration, $formality);
+    }
+
+    /**
+     * ZFI-I1: never serialized (the key would travel in clear into a cache, a session or a message).
+     *
+     * @return array<string, mixed>
+     */
+    public function __serialize(): array
+    {
+        throw new LogicException(sprintf('%s holds a secret and cannot be serialized.', self::class));
+    }
+
+    /**
+     * ZFI-I1: `json_encode()` gives the masked view.
+     *
+     * @return array<string, float|string>
+     */
+    public function jsonSerialize(): array
+    {
+        return $this->__debugInfo();
     }
 
     /**

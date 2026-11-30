@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\ManualKitBundle\Tests\Unit\Settings;
 
 use Iterator;
+use LogicException;
 use Nowo\ManualKitBundle\Settings\InvalidManualKitConfigException;
 use Nowo\ManualKitBundle\Settings\MachineTranslationSettings;
 use Nowo\ManualKitBundle\Settings\ManualKitConfig;
@@ -108,5 +109,23 @@ final class MachineTranslationSettingsTest extends TestCase
         self::assertSame('', $config->__debugInfo()['machineTranslationUrl']);
         self::assertSame('', new ManualKitConfig()->__debugInfo()['machineTranslationApiKey']);
         self::assertSame('', MachineTranslationSettings::fromConfig(new ManualKitConfig(), false, false)->__debugInfo()['apiKey']);
+    }
+
+    /** ZFI-I1: never serialized; json_encode gives the masked view. */
+    public function testTheKeyNeverLeavesThroughSerializeOrJson(): void
+    {
+        $config   = new ManualKitConfig('top-secret-key');
+        $settings = MachineTranslationSettings::fromConfig($config, true, false);
+
+        self::assertStringNotContainsString('top-secret-key', (string) json_encode($config));
+        self::assertStringNotContainsString('top-secret-key', (string) json_encode($settings));
+        foreach ([$config, $settings] as $object) {
+            try {
+                serialize($object);
+                self::fail('A settings object must not be serialized.');
+            } catch (LogicException $e) {
+                self::assertStringContainsString('cannot be serialized', $e->getMessage());
+            }
+        }
     }
 }

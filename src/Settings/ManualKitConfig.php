@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace Nowo\ManualKitBundle\Settings;
 
+use JsonSerializable;
+use LogicException;
 use SensitiveParameter;
+
+use function sprintf;
 
 /**
  * Runtime settings served by {@see ManualKitConfigProviderInterface} (1.16), as the provider gives them: not
@@ -14,7 +18,7 @@ use SensitiveParameter;
  * @author Héctor Franco Aceituno <hectorfranco@nowo.tech>
  * @copyright 2026 Nowo.tech
  */
-final readonly class ManualKitConfig
+final readonly class ManualKitConfig implements JsonSerializable
 {
     /**
      * @param string $machineTranslationApiKey `machine_translation.api_key` (secret)
@@ -31,6 +35,26 @@ final readonly class ManualKitConfig
         public float $machineTranslationMaxDuration = ManualKitSettings::DEFAULT_MAX_DURATION,
         public string $machineTranslationFormality = 'default',
     ) {
+    }
+
+    /**
+     * ZFI-I1: never serialized (the key would travel in clear into a cache, a session or a message).
+     *
+     * @return array<string, mixed>
+     */
+    public function __serialize(): array
+    {
+        throw new LogicException(sprintf('%s holds a secret and cannot be serialized.', self::class));
+    }
+
+    /**
+     * ZFI-I1: `json_encode()` gives the masked view.
+     *
+     * @return array<string, float|string>
+     */
+    public function jsonSerialize(): array
+    {
+        return $this->__debugInfo();
     }
 
     /**
