@@ -22,6 +22,9 @@ use Symfony\Component\HttpKernel\Bundle\Bundle;
  */
 final class NowoManualKitBundle extends Bundle
 {
+    /** Translation domain of the bundle messages (1.16: also the `manual_kit` settings section). */
+    public const string TRANSLATION_DOMAIN = 'NowoManualKitBundle';
+
     /**
      * Registers the Twig template paths compiler pass, (1.9) the machine translator service check, (1.13) the
      * reader-aware renderer check of manual roots and (1.15) the SearchKit synonyms of the manual search.

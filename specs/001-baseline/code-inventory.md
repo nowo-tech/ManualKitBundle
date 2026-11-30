@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/manual-kit-bundle`  
-**Last audited**: 2026-11-26 (1.15.0, unreleased: manual search synonyms; 1.13.0: 1.11 chapter redirects, 1.13 audiences and roots; 1.6 sub-pages: [`../002-sub-pages/spec.md`](../002-sub-pages/spec.md))
+**Last audited**: 2026-11-30 (1.16.0, unreleased: runtime settings port; 1.15.0: manual search synonyms; 1.13.0: 1.11 chapter redirects, 1.13 audiences and roots; 1.6 sub-pages: [`../002-sub-pages/spec.md`](../002-sub-pages/spec.md))
 
 Every production unit under `src/` and the requirement that covers it. Vitest files (`*.test.ts`) are test code and
 out of scope; the built `public/js/manual-lightbox.js` is listed as the output of its named sources.
@@ -123,6 +123,20 @@ out of scope; the built `public/js/manual-lightbox.js` is listed as the output o
 | `Translation/LibreTranslateTranslator.php` | LibreTranslate provider (timeouts, logging) | FR-MT-003 |
 | `Translation/UiGlossary.php` | UI label glossary | FR-MT-004 |
 
+## Runtime settings (1.16)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Settings/ManualKitConfigProviderInterface.php` | Runtime settings port | FR-MT-006 |
+| `Settings/ManualKitConfig.php` | Settings value object (key masked in dumps) | FR-MT-006 |
+| `Settings/FallbackManualKitConfigProvider.php` | Default provider: bundle configuration | FR-MT-006 |
+| `Settings/ManualKitConfigResolver.php` | Instance Settings provider (opt-in) | FR-MT-006 |
+| `Settings/ManualKitSettingsSection.php` | `manual_kit` Instance Settings section | FR-MT-006 |
+| `Settings/ManualKitSettings.php` | Declared settings (key, type, default, secret, env_only) | FR-MT-006 |
+| `Settings/MachineTranslationSettings.php` | Validation and clamping (fail closed) | FR-MT-006 |
+| `Settings/InvalidManualKitConfigException.php` | Missing / invalid setting error | FR-MT-006 |
+| `Settings/EndpointPolicy.php` | Env-only guard of a non-configured endpoint (host allowlists, global addresses, pin) | FR-MT-006 |
+
 ## Frontend assets
 
 | Source file | Spec section | Requirement IDs |
@@ -172,9 +186,10 @@ out of scope; the built `public/js/manual-lightbox.js` is listed as the output o
 | Search | 7 |
 | Twig | 5 |
 | Machine translation | 5 |
+| Runtime settings (1.16) | 9 |
 | Frontend assets | 10 |
 | Build outputs | 3 |
 | Translations | 7 |
-| **Total** | **86** |
+| **Total** | **95** |
 
-Audit: `find src -type f -not -name '*.test.ts' | wc -l` → **86** (excluded: 7 `*.test.ts`: `anchor-redirects`, `device-views`, `register-lightbox`, `manual_lightbox_controller`, `motion`, `logger`, `script-loaded`).
+Audit: `find src -type f -not -name '*.test.ts' | wc -l` → **95** (excluded: 7 `*.test.ts`: `anchor-redirects`, `device-views`, `register-lightbox`, `manual_lightbox_controller`, `motion`, `logger`, `script-loaded`).

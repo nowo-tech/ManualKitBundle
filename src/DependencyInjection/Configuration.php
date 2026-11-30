@@ -12,7 +12,9 @@ use Symfony\Component\Config\Definition\ConfigurationInterface;
 use function array_column;
 use function array_unique;
 use function count;
+use function is_array;
 use function is_string;
+use function preg_match;
 use function sprintf;
 use function trim;
 
@@ -33,6 +35,15 @@ final class Configuration implements ConfigurationInterface
     {
         $tree = new TreeBuilder(self::ALIAS);
         $tree->getRootNode()
+            // 1.16: with the Instance Settings opt-in the key / URL may be stored there instead (checked when used).
+            ->validate()
+                ->ifTrue(static fn (array $config): bool => !self::fromInstanceSettings($config) && self::machine($config, 'provider') === 'libretranslate' && self::machine($config, 'url') === '')
+                ->thenInvalid('"nowo_manual_kit.machine_translation.url" is required when "provider" is "libretranslate" (e.g. http://libretranslate:5000). 1.16: with "settings.instance_settings: true" it may be stored in Instance Settings instead.')
+            ->end()
+            ->validate()
+                ->ifTrue(static fn (array $config): bool => !self::fromInstanceSettings($config) && self::machine($config, 'provider') === 'deepl' && self::machine($config, 'api_key') === '')
+                ->thenInvalid('"nowo_manual_kit.machine_translation.api_key" is required when "provider" is "deepl" (e.g. %%env(DEEPL_API_KEY)%%). 1.16: with "settings.instance_settings: true" it may be stored in Instance Settings instead.')
+            ->end()
             ->children()
                 ->scalarNode('directory')
                     ->info('The manual: manifest.yaml, the source-language chapters, images/ and one folder per translation locale.')
@@ -226,17 +237,19 @@ final class Configuration implements ConfigurationInterface
                     ->defaultValue('cache.app')
                     ->cannotBeEmpty()
                 ->end()
+                ->arrayNode('settings')
+                    ->info('1.16 (REQ-RUNTIME-004): where the runtime settings (machine translation key, URL, timeouts, formality) come from.')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->booleanNode('instance_settings')
+                            ->info('Read them from the "manual_kit" Instance Settings section (needs nowo-tech/instance-settings-bundle), over this configuration. false: this configuration only (1.15 behaviour).')
+                            ->defaultFalse()
+                        ->end()
+                    ->end()
+                ->end()
                 ->arrayNode('machine_translation')
                     ->info('nowo:manual:translate — machine translation of missing / outdated chapters.')
                     ->addDefaultsIfNotSet()
-                    ->validate()
-                        ->ifTrue(static fn (array $machine): bool => $machine['provider'] === 'libretranslate' && $machine['url'] === '')
-                        ->thenInvalid('"nowo_manual_kit.machine_translation.url" is required when "provider" is "libretranslate" (e.g. http://libretranslate:5000).')
-                    ->end()
-                    ->validate()
-                        ->ifTrue(static fn (array $machine): bool => $machine['provider'] === 'deepl' && $machine['api_key'] === '')
-                        ->thenInvalid('"nowo_manual_kit.machine_translation.api_key" is required when "provider" is "deepl" (e.g. %%env(DEEPL_API_KEY)%%).')
-                    ->end()
                     ->validate()
                         ->ifTrue(static fn (array $machine): bool => $machine['provider'] === 'service' && $machine['service'] === '')
                         ->thenInvalid('"nowo_manual_kit.machine_translation.service" is required when "provider" is "service" (the id of your MachineTranslatorInterface service).')
@@ -277,6 +290,20 @@ final class Configuration implements ConfigurationInterface
                             ->defaultValue(120.0)
                             ->min(1.0)
                         ->end()
+                        ->arrayNode('allowed_hosts')
+                            ->info('1.16 (env-only): LibreTranslate hosts a URL that does not come from this configuration (Instance Settings, a host provider) may name, exact match. Empty: such a URL is refused. The configured "url" is always allowed.')
+                            ->scalarPrototype()
+                                ->validate()
+                                    ->ifTrue(static fn (mixed $host): bool => !is_string($host) || preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$|^[0-9a-f:.]+$/i', $host) !== 1)
+                                    ->thenInvalid('"nowo_manual_kit.machine_translation.allowed_hosts" entries must be host names or IP addresses (no scheme, port or path), got %s.')
+                                ->end()
+                            ->end()
+                            ->defaultValue([])
+                        ->end()
+                        ->booleanNode('allow_http')
+                            ->info('1.16 (env-only): accept http:// for a LibreTranslate URL that does not come from this configuration (default: https only).')
+                            ->defaultFalse()
+                        ->end()
                         ->enumNode('formality')
                             ->info('DeepL register: default, less (informal "tú / du") or more.')
                             ->values(['default', 'less', 'more'])
@@ -298,6 +325,22 @@ final class Configuration implements ConfigurationInterface
             ->end();
 
         return $tree;
+    }
+
+    /**
+     * @param array<mixed> $config
+     */
+    private static function fromInstanceSettings(array $config): bool
+    {
+        return is_array($config['settings'] ?? null) && ($config['settings']['instance_settings'] ?? false) === true;
+    }
+
+    /**
+     * @param array<mixed> $config
+     */
+    private static function machine(array $config, string $key): mixed
+    {
+        return is_array($config['machine_translation'] ?? null) ? ($config['machine_translation'][$key] ?? null) : null;
     }
 
     private static function isLocale(mixed $locale): bool

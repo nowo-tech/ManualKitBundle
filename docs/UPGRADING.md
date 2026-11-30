@@ -5,6 +5,7 @@ This guide lists the changes integrators must apply when upgrading between versi
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.16.0](#to-1160)
 - [To 1.15.0](#to-1150)
 - [To 1.14.1](#to-1141)
 - [To 1.14.0](#to-1140)
@@ -28,6 +29,50 @@ This guide lists the changes integrators must apply when upgrading between versi
   - [From an application-local manual](#from-an-application-local-manual)
 
 ## Unreleased
+
+## To 1.16.0
+
+From **1.15.x**:
+
+```bash
+composer update nowo-tech/manual-kit-bundle
+```
+
+No change is required: without the opt-in the machine translation settings still come from
+`nowo_manual_kit.machine_translation` (`%env()%`), now read through `ManualKitConfigProviderInterface` on each request.
+
+- **Fail closed at runtime.** A DeepL key or LibreTranslate URL that is empty when the command runs (for example an
+  unset `DEEPL_API_KEY`), a key with spaces or control characters, a URL with credentials (`https://user:pass@…`) or a
+  non-`http(s)` URL now stops `nowo:manual:translate` with `InvalidManualKitConfigException` before any request.
+  Timeouts above 600 s and deadlines above 3600 s are clamped.
+- **Optional: settings in the database.** Install `nowo-tech/instance-settings-bundle` ^1.25 and set
+  ```yaml
+  nowo_manual_kit:
+      settings:
+          instance_settings: true
+  ```
+  The `manual_kit` section (API key as an encrypted secret, URL, timeouts, formality) then wins over the configuration;
+  `php bin/console nowo:instance-settings:seed-from-fallbacks` copies the current configuration into it. With the
+  opt-in, `api_key` / `url` may be left out of the configuration.
+- **Stored endpoints are guarded (env-only).** A URL that does not come from `machine_translation.url` (stored in
+  Instance Settings, or returned by your provider) must be `https://api.deepl.com` / `https://api-free.deepl.com` for
+  DeepL, or a host listed in the new env-only `machine_translation.allowed_hosts` for LibreTranslate (https only unless
+  `machine_translation.allow_http: true`), and must not resolve to a private, loopback, link-local or reserved
+  address. Keep an internal LibreTranslate (`http://libretranslate:5000`) in the configuration / `.env`: the configured
+  URL is not restricted. Provider requests no longer follow redirects.
+  ```yaml
+  nowo_manual_kit:
+      machine_translation:
+          allowed_hosts: [libretranslate.example.com]   # LibreTranslate hosts a stored URL may name
+          allow_http: false
+  ```
+- **Optional: your own source.** Alias `Nowo\ManualKitBundle\Settings\ManualKitConfigProviderInterface` to your service
+  (it must be stateless or reset per request in FrankenPHP worker mode). The bundle still validates every value.
+- Code that built `DeepLTranslator` / `LibreTranslateTranslator` directly keeps working; the new last argument
+  `$config` takes a provider. Reflection on their former `timeout` / `maxDuration` / `apiKey` / `url` / `formality`
+  properties no longer works (they are read from the provider).
+- A test asserting the build error of `deepl` without `api_key` (or `libretranslate` without `url`) should match the
+  message, not the path: the path is now `nowo_manual_kit`.
 
 ## To 1.15.0
 

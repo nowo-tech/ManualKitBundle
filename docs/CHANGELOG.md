@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Added](#added-unreleased)
+  - [Changed](#changed-unreleased)
+  - [Dependencies](#dependencies-unreleased)
 - [[1.15.0] - 2026-11-26](#1150---2026-11-26)
   - [Added](#added)
   - [Changed](#changed)
@@ -64,6 +67,53 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - [Added](#added-13)
 
 ## [Unreleased]
+
+<a id="added-unreleased"></a>
+### Added
+
+- **Runtime settings through a provider port (REQ-RUNTIME-004, wave 1).** `Nowo\ManualKitBundle\Settings\ManualKitConfigProviderInterface::current(): ManualKitConfig`
+  serves the machine translation key (secret), URL, timeouts and DeepL formality. The DeepL and LibreTranslate translators
+  ask it on **every** request, so a changed value applies to the next request without a container rebuild or a worker
+  restart. Default `FallbackManualKitConfigProvider` (the bundle configuration / `%env()%`, as in 1.15); with the new
+  `settings.instance_settings: true` (opt-in, `nowo-tech/instance-settings-bundle` ^1.25) `ManualKitConfigResolver`
+  reads the new `manual_kit` Instance Settings section (the key is an encrypted secret) over the configuration. A host
+  replaces the source by aliasing the interface.
+- `ManualKitSettings::SETTINGS`: the env-style settings in code (key, type, default, secret, env_only, env var,
+  Instance Settings field), the same list as the new "Runtime settings" table of docs/CONFIGURATION.md. Compile-time
+  wiring (`directory`, `docs_url`, `machine_translation.provider` / `service`) is env-only and never read from the
+  database.
+- `MachineTranslationSettings` validates and clamps every value a provider returns: `timeout` 1 – 600 s,
+  `max_duration` `timeout` – 3600 s; a missing key (DeepL) or URL (LibreTranslate), a malformed key or URL, an unknown
+  formality or a non-finite number throws `InvalidManualKitConfigException` before anything is sent (fail closed). The
+  message and the new `error` log record name the setting, never the value; the key is masked in dumps.
+- **Endpoint guard (audit ZFI-M1).** A provider URL that is not the configured one (stored in Instance Settings or
+  returned by a host provider) must be `https://api.deepl.com` / `https://api-free.deepl.com` for DeepL, or a host in
+  the new env-only `machine_translation.allowed_hosts` for LibreTranslate (https unless the env-only `allow_http`),
+  and must resolve only to global addresses (private, loopback, link-local, CGNAT and reserved refused); the checked
+  address is pinned for the request. Refusals fail closed before the key or a text is sent.
+- Provider requests set `max_redirects: 0` (ZFI-L1). A failing settings source is logged with its exception class
+  only (ZFI-I4). `ManualKitConfig` and `MachineTranslationSettings` refuse `serialize()` and give the masked view to
+  `json_encode()` (ZFI-I1).
+- `NowoManualKitBundle::TRANSLATION_DOMAIN`; `settings.manual_kit.*` labels in the 7 locales.
+
+<a id="changed-unreleased"></a>
+### Changed
+
+- The translators no longer keep the key, URL, timeouts and formality fixed from the container build: the extension
+  wires the config port instead (`$config` constructor argument, last and optional, so direct construction with the
+  scalar arguments still works). An empty DeepL key or LibreTranslate URL resolved at runtime (e.g. an unset env var)
+  now fails closed with a clear error instead of sending a request.
+- `deepl` without `api_key` and `libretranslate` without `url` are accepted at build time with
+  `settings.instance_settings: true` (the value may be stored there); the error is now reported on the
+  `nowo_manual_kit` path.
+
+<a id="dependencies-unreleased"></a>
+### Dependencies
+
+- Lock refreshed within the constraints (Symfony 8.2.0, twig/twig 3.31.1, twig/extra-bundle 3.31.0, PHPStan group,
+  nowo-tech/phpstan-frankenphp 1.4.0, Rector 2.9.2); `vite` ^8.4.0, `@types/node` ^26.6.11, `typescript-eslint` ^8.74.0,
+  `eslint` ^10.16.0 (Dependabot #65 – #72). Built assets rebuilt.
+- `nowo-tech/instance-settings-bundle` ^1.25 in `require-dev` and `suggest`; `conflict` `<1.25`.
 
 ### Changed
 

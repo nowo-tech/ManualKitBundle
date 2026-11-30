@@ -48,10 +48,12 @@ final class ConfigurationTest extends TestCase
             'locales'             => ['es', 'de-CH', 'zh_Hant_TW'],
             'role'                => '',
             'docs_url'            => 'https://github.com/acme/app/blob/main/docs/',
-            'machine_translation' => ['provider' => 'libretranslate', 'url' => 'http://libretranslate:5000', 'timeout' => 5, 'max_duration' => 5],
+            'machine_translation' => ['provider' => 'libretranslate', 'url' => 'http://libretranslate:5000', 'timeout' => 5, 'max_duration' => 5, 'allowed_hosts' => ['libre.example', 'libretranslate', '203.0.113.7', '::1'], 'allow_http' => true],
         ]]);
 
         self::assertSame('', $config['role']);
+        self::assertSame(['libre.example', 'libretranslate', '203.0.113.7', '::1'], $config['machine_translation']['allowed_hosts']);
+        self::assertTrue($config['machine_translation']['allow_http']);
         self::assertEquals(5.0, $config['machine_translation']['timeout']);
     }
 
@@ -70,6 +72,8 @@ final class ConfigurationTest extends TestCase
         yield 'empty layout' => [['layout' => ''], 'The path "nowo_manual_kit.layout" cannot contain an empty value'];
         yield 'empty cache' => [['cache' => ''], 'The path "nowo_manual_kit.cache" cannot contain an empty value'];
         yield 'unknown key' => [['colour' => 'blue'], 'Unrecognized option "colour" under "nowo_manual_kit"'];
+        yield 'allowed host with a scheme' => [['machine_translation' => ['allowed_hosts' => ['https://libre.example']]], '"nowo_manual_kit.machine_translation.allowed_hosts" entries must be host names'];
+        yield 'allowed host with a port' => [['machine_translation' => ['allowed_hosts' => ['libre.example:5000']]], 'entries must be host names'];
         yield 'unknown provider' => [['machine_translation' => ['provider' => 'google']], 'Permissible values: "none", "deepl", "libretranslate", "service"'];
         yield 'service without id' => [['machine_translation' => ['provider' => 'service']], '"nowo_manual_kit.machine_translation.service" is required when "provider" is "service"'];
         yield 'libretranslate without url' => [['machine_translation' => ['provider' => 'libretranslate']], '"nowo_manual_kit.machine_translation.url" is required when "provider" is "libretranslate"'];

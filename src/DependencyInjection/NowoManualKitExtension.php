@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\ManualKitBundle\DependencyInjection;
 
+use Nowo\InstanceSettingsBundle\Settings\InstanceSettingsInterface;
 use Nowo\ManualKitBundle\Audience\AudienceManifestValidator;
 use Nowo\ManualKitBundle\Audience\ManualAudiences;
 use Nowo\ManualKitBundle\CacheWarmer\AudienceCacheWarmer;
@@ -13,6 +14,12 @@ use Nowo\ManualKitBundle\Redirect\RedirectMapCompiler;
 use Nowo\ManualKitBundle\Redirect\RedirectMapLoader;
 use Nowo\ManualKitBundle\Render\DeviceViews;
 use Nowo\ManualKitBundle\Render\ManualRenderer;
+use Nowo\ManualKitBundle\Settings\EndpointPolicy;
+use Nowo\ManualKitBundle\Settings\FallbackManualKitConfigProvider;
+use Nowo\ManualKitBundle\Settings\ManualKitConfig;
+use Nowo\ManualKitBundle\Settings\ManualKitConfigProviderInterface;
+use Nowo\ManualKitBundle\Settings\ManualKitConfigResolver;
+use Nowo\ManualKitBundle\Settings\ManualKitSettingsSection;
 use Nowo\ManualKitBundle\Translation\DeepLTranslator;
 use Nowo\ManualKitBundle\Translation\LibreTranslateTranslator;
 use Nowo\ManualKitBundle\Translation\MachineTranslatorInterface;
@@ -31,6 +38,7 @@ use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
 use Symfony\Component\DependencyInjection\Reference;
 
 use function implode;
+use function is_array;
 use function is_dir;
 use function is_string;
 use function json_encode;
@@ -71,7 +79,7 @@ final class NowoManualKitExtension extends Extension implements PrependExtension
      */
     public function load(array $configs, ContainerBuilder $container): void
     {
-        /** @var array{directory: string, source_locale: string, locales: list<string>, role: string, admin_role: string|null, audiences: array<string, string>, default_audience: string, default_firewalls: list<string>, roots: array<string, array{audiences: list<string>, role: string, home: string, firewalls: list<string>}>, docs_url: string, in_app: bool, template: string, layout: string, groups: list<array{key: string, label: string|null, translation_domain: string}>, redirects: array<string, string>, device_views: array{enabled: bool, breakpoint: int, image_suffix: string}, standalone_lightbox: bool, cache: string, machine_translation: array{provider: string, service: string, api_key: string, url: string, formality: string, languages: array<string, string>, timeout: float|int, max_duration: float|int, glossary_domains: list<string>}} $config */
+        /** @var array{directory: string, source_locale: string, locales: list<string>, role: string, admin_role: string|null, audiences: array<string, string>, default_audience: string, default_firewalls: list<string>, roots: array<string, array{audiences: list<string>, role: string, home: string, firewalls: list<string>}>, docs_url: string, in_app: bool, template: string, layout: string, groups: list<array{key: string, label: string|null, translation_domain: string}>, redirects: array<string, string>, device_views: array{enabled: bool, breakpoint: int, image_suffix: string}, standalone_lightbox: bool, cache: string, settings: array{instance_settings: bool}, machine_translation: array{provider: string, service: string, api_key: string, url: string, formality: string, languages: array<string, string>, allowed_hosts: list<string>, allow_http: bool, timeout: float|int, max_duration: float|int, glossary_domains: list<string>}} $config */
         $config = $this->processConfiguration(new Configuration(), $configs);
         // 1.13: admin_role and audiences.admin are one setting.
         $admin                                       = $this->adminAttribute($config['admin_role'], $config['audiences']);
@@ -102,10 +110,16 @@ final class NowoManualKitExtension extends Extension implements PrependExtension
         $container->getDefinition(UiGlossary::class)
             ->setArgument('$translator', new Reference('translator', ContainerInterface::NULL_ON_INVALID_REFERENCE))
             ->setArgument('$domains', $machine['glossary_domains']);
-        $logger     = new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE);
+        $this->registerConfigProvider($container, $config['settings']['instance_settings'], $machine);
+        $logger   = new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE);
+        $settings = new Reference(ManualKitConfigProviderInterface::class);
+        // 1.16 (ZFI-M1): env-only guard of an endpoint that does not come from this configuration.
+        $container->setDefinition('nowo_manual_kit.endpoint_policy', new Definition(EndpointPolicy::class, [$machine['url'], $machine['allowed_hosts'], $machine['allow_http']]));
+        $endpoints = new Reference('nowo_manual_kit.endpoint_policy');
+        // 1.16: the key, URL, timeouts and formality are read from the config port on every request (REQ-RUNTIME-004).
         $translator = match ($machine['provider']) {
-            'deepl'          => new Definition(DeepLTranslator::class, [new Reference('http_client'), $machine['api_key'], $machine['url'], $machine['formality'], $machine['languages'], (float) $machine['timeout'], (float) $machine['max_duration'], $logger]),
-            'libretranslate' => new Definition(LibreTranslateTranslator::class, [new Reference('http_client'), $machine['url'], $machine['api_key'], $machine['languages'], (float) $machine['timeout'], (float) $machine['max_duration'], $logger]),
+            'deepl'          => new Definition(DeepLTranslator::class, ['$httpClient' => new Reference('http_client'), '$apiKey' => '', '$languages' => $machine['languages'], '$logger' => $logger, '$config' => $settings, '$endpoints' => $endpoints]),
+            'libretranslate' => new Definition(LibreTranslateTranslator::class, ['$httpClient' => new Reference('http_client'), '$url' => '', '$languages' => $machine['languages'], '$logger' => $logger, '$config' => $settings, '$endpoints' => $endpoints]),
             default          => null,
         };
         if ($translator instanceof Definition) {
@@ -117,6 +131,39 @@ final class NowoManualKitExtension extends Extension implements PrependExtension
         if ($container->has('nowo_manual_kit.machine_translator')) {
             $container->setAlias(MachineTranslatorInterface::class, 'nowo_manual_kit.machine_translator');
             $container->getDefinition(MarkdownTranslator::class)->setArgument('$translator', new Reference('nowo_manual_kit.machine_translator'));
+        }
+    }
+
+    /**
+     * 1.16 (REQ-RUNTIME-004): the runtime settings port. Default: the bundle configuration
+     * ({@see FallbackManualKitConfigProvider}); with `settings.instance_settings: true`, the `manual_kit` Instance
+     * Settings section over it ({@see ManualKitConfigResolver}), plus the section itself when NowoInstanceSettingsBundle
+     * is registered. A host aliases {@see ManualKitConfigProviderInterface} to its own service to override both.
+     *
+     * @param array{api_key: string, url: string, formality: string, timeout: float|int, max_duration: float|int} $machine
+     */
+    private function registerConfigProvider(ContainerBuilder $container, bool $instanceSettings, array $machine): void
+    {
+        $container->setDefinition('nowo_manual_kit.config.fallbacks', new Definition(ManualKitConfig::class, [
+            $machine['api_key'],
+            $machine['url'],
+            (float) $machine['timeout'],
+            (float) $machine['max_duration'],
+            $machine['formality'],
+        ]));
+        $fallbacks = new Reference('nowo_manual_kit.config.fallbacks');
+        $container->setDefinition(FallbackManualKitConfigProvider::class, new Definition(FallbackManualKitConfigProvider::class, [$fallbacks]));
+        $container->setAlias(ManualKitConfigProviderInterface::class, FallbackManualKitConfigProvider::class)->setPublic(true);
+        if (!$instanceSettings) {
+            return;
+        }
+
+        $container->setDefinition(ManualKitConfigResolver::class, new Definition(ManualKitConfigResolver::class, [new Reference(InstanceSettingsInterface::class), $fallbacks]));
+        $container->setAlias(ManualKitConfigProviderInterface::class, ManualKitConfigResolver::class)->setPublic(true);
+        $bundles = $container->hasParameter('kernel.bundles') ? $container->getParameter('kernel.bundles') : [];
+        if (is_array($bundles) && isset($bundles['NowoInstanceSettingsBundle'])) {
+            $container->setDefinition(ManualKitSettingsSection::class, new Definition(ManualKitSettingsSection::class, [$fallbacks]))
+                ->addTag('nowo_instance_settings.section');
         }
     }
 
