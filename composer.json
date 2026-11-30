@@ -64,7 +64,9 @@
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.64",
         "igor-php/igor-php": "^0.9.7 || ^0.10.0",
+        "nowo-tech/instance-settings-bundle": "^1.25",
         "nowo-tech/phpstan-frankenphp": "^1.1",
+        "nowo-tech/search-kit-bundle": "^1.8",
         "phpstan/phpstan": "^2.1",
         "phpstan/phpstan-phpunit": "^2.0",
         "phpstan/phpstan-symfony": "^2.0",
@@ -73,15 +75,16 @@
         "symfony/browser-kit": "^7.4 || ^8.0",
         "symfony/css-selector": "^7.4 || ^8.0",
         "symfony/http-client": "^7.4 || ^8.0",
-        "vincentlanglet/twig-cs-fixer": "^3.0 || ^4.0",
-        "nowo-tech/search-kit-bundle": "^1.8",
+        "symfony/security-bundle": "^7.4 || ^8.0",
         "symfony/translation": "^7.4 || ^8.0",
-        "symfony/security-bundle": "^7.4 || ^8.0"
+        "vincentlanglet/twig-cs-fixer": "^3.0 || ^4.0"
     },
     "conflict": {
+        "nowo-tech/instance-settings-bundle": "<1.25",
         "nowo-tech/search-kit-bundle": "<1.8"
     },
     "suggest": {
+        "nowo-tech/instance-settings-bundle": "^1.25 — serve the machine translation key (encrypted), URL, timeouts and formality from the database (nowo_manual_kit.settings.instance_settings: true)",
         "nowo-tech/search-kit-bundle": "^1.8 — a Manual group in the global header search (chapters and sections by title and tags, with SearchKit synonyms)",
         "symfony/http-client": "nowo:manual:translate with DeepL or LibreTranslate (machine translation of the chapters)",
         "symfony/ux-icons": "Render the manifest `icon` of each chapter in your own chapter template"

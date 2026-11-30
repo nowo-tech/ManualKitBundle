@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Nowo\ManualKitBundle\Tests\Unit\Translation;
 
+use Nowo\ManualKitBundle\Settings\InvalidManualKitConfigException;
+use Nowo\ManualKitBundle\Settings\ManualKitConfig;
+use Nowo\ManualKitBundle\Settings\ManualKitConfigProviderInterface;
 use Nowo\ManualKitBundle\Tests\Support\RecordingLogger;
 use Nowo\ManualKitBundle\Translation\DeepLTranslator;
 use Nowo\ManualKitBundle\Translation\LibreTranslateTranslator;
@@ -14,6 +17,8 @@ use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\JsonMockResponse;
 use Symfony\Component\HttpClient\Response\MockResponse;
+
+use function sprintf;
 
 final class ProvidersTest extends TestCase
 {
@@ -188,5 +193,70 @@ final class ProvidersTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('0 translations for 1 texts');
         new LibreTranslateTranslator(new MockHttpClient(new JsonMockResponse(['translatedText' => 'Hola'])), 'http://libre')->translate(['a'], 'en', 'es');
+    }
+
+    /** 1.16 (REQ-RUNTIME-004): the provider is asked on every request, so a changed key / URL applies at once. */
+    public function testTheConfigProviderIsReadOnEveryRequest(): void
+    {
+        $requests = [];
+        $client   = new MockHttpClient(static function (string $method, string $url, array $options) use (&$requests): JsonMockResponse {
+            $requests[] = [$url, $options['normalized_headers']['authorization'][0] ?? '', $options['timeout'], json_decode((string) $options['body'], true)];
+
+            return new JsonMockResponse(['translations' => [['text' => 'x']], 'translatedText' => ['x']]);
+        });
+        $provider = new class implements ManualKitConfigProviderInterface {
+            public ManualKitConfig $config;
+
+            public function current(): ManualKitConfig
+            {
+                return $this->config;
+            }
+        };
+
+        $provider->config = new ManualKitConfig('first:fx');
+        $deepl            = new DeepLTranslator($client, 'ignored', config: $provider);
+        $deepl->translate(['a'], 'en', 'es');
+        $provider->config = new ManualKitConfig('second', 'https://deepl.example', 4.0, 8.0, 'more');
+        $deepl->translate(['a'], 'en', 'es');
+
+        $provider->config = new ManualKitConfig('', 'http://libre-a', 5.0);
+        $libre            = new LibreTranslateTranslator($client, 'http://ignored', config: $provider);
+        $libre->translate(['a'], 'en', 'es');
+        $provider->config = new ManualKitConfig('libre-key', 'http://libre-b');
+        $libre->translate(['a'], 'en', 'es');
+
+        self::assertSame(['https://api-free.deepl.com/v2/translate', 'Authorization: DeepL-Auth-Key first:fx', 30.0], [$requests[0][0], $requests[0][1], $requests[0][2]]);
+        self::assertSame(['https://deepl.example/v2/translate', 'Authorization: DeepL-Auth-Key second', 4.0], [$requests[1][0], $requests[1][1], $requests[1][2]]);
+        self::assertSame('prefer_more', $requests[1][3]['formality']);
+        self::assertSame(['http://libre-a/translate', 5.0], [$requests[2][0], $requests[2][2]]);
+        self::assertArrayNotHasKey('api_key', $requests[2][3]);
+        self::assertSame('http://libre-b/translate', $requests[3][0]);
+        self::assertSame('libre-key', $requests[3][3]['api_key']);
+    }
+
+    /** 1.16: a missing or invalid setting stops the request before it is sent; the key is never logged. */
+    public function testInvalidSettingsFailClosedWithoutLoggingTheKey(): void
+    {
+        $logger = new RecordingLogger();
+        $client = new MockHttpClient(static fn (): never => throw new RuntimeException('no request expected'));
+
+        foreach ([
+            static fn (): array => new DeepLTranslator($client, '', logger: $logger)->translate(['a'], 'en', 'es'),
+            static fn (): array => new DeepLTranslator($client, "leaked-secret\nX: 1", logger: $logger)->translate(['a'], 'en', 'es'),
+            static fn (): array => new DeepLTranslator($client, 'leaked-secret', 'ftp://deepl', logger: $logger)->translate(['a'], 'en', 'es'),
+            static fn (): array => new LibreTranslateTranslator($client, '', 'leaked-secret', logger: $logger)->translate(['a'], 'en', 'es'),
+            static fn (): array => new LibreTranslateTranslator($client, 'http://libre', 'leaked secret', logger: $logger)->translate(['a'], 'en', 'es'),
+        ] as $i => $call) {
+            try {
+                $call();
+                self::fail(sprintf('call %d: an invalid setting must stop the request', $i));
+            } catch (InvalidManualKitConfigException $e) {
+                self::assertStringNotContainsString('leaked', $e->getMessage());
+            }
+        }
+
+        self::assertSame(array_fill(0, 5, 'error Manual machine translation settings are invalid.'), array_column($logger->records, 0));
+        self::assertSame(['machine_translation.api_key', 'machine_translation.api_key', 'machine_translation.url', 'machine_translation.url', 'machine_translation.api_key'], array_map(static fn (array $r): mixed => $r[1]['setting'], $logger->records));
+        self::assertStringNotContainsString('leaked', serialize($logger->records));
     }
 }

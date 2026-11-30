@@ -136,6 +136,11 @@ listed in "On this page", and translation commands skip it.
 - **FR-MT-004** `UiGlossary`: UI labels of the configured translation domains replace bold labels in chapters.
 - **FR-MT-005** (1.9) `MachineTranslatorPass`: with `machine_translation.provider: service`, the configured service must
   implement `MachineTranslatorInterface`, otherwise the container compile fails (no TypeError at `nowo:manual:translate`).
+- **FR-MT-006** (1.16, REQ-RUNTIME-004) `Settings\ManualKitConfigProviderInterface`: the key, URL, timeouts and
+  formality of the providers are read through this port on every request (default: bundle configuration; opt-in
+  `settings.instance_settings`: the `manual_kit` Instance Settings section over it; host override by alias), validated
+  and clamped by `MachineTranslationSettings` (missing / invalid value fails closed, never logged), and declared in
+  `ManualKitSettings::SETTINGS` (env-only: compile-time wiring).
 
 ### Chapter redirects (1.11, [spec 003](../003-chapter-redirects/spec.md))
 

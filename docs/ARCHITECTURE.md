@@ -22,6 +22,7 @@
 | Twig | `Twig`, `Resources/views` | `ManualLinkExtension` (`manual_href`, `manual_is_external`, `nowo_manual_layout`, `nowo_manual_asset`, `nowo_manual_asset_package`, `nowo_manual_standalone_lightbox`); `chapter.html.twig`, `layout.html.twig` |
 | Console | `Command` | `nowo:manual:check [--strict]`, `nowo:manual:stamp <locale> <chapter>` |
 | Search | `Search` | `ManualSearchText` (folding, every word matches title or tags); `ManualSearchProvider` (SearchKit SPI, registered only when SearchKit is installed) |
+| Settings | `Settings` | 1.16: `ManualKitConfigProviderInterface` (runtime settings port) and its providers, `ManualKitSettings` (declared settings), `MachineTranslationSettings` (validation, fail closed), the `manual_kit` Instance Settings section |
 | DI | `DependencyInjection` | Flat configuration tree → `nowo_manual_kit.*` parameters, Twig paths pass (`@NowoManualKitBundle`, app overrides first) |
 | Browser | `Resources/assets/stimulus-peers`, `Resources/assets/src`, `Resources/public` | `manual_lightbox_controller.ts` (opt-in Stimulus peer); `manual-lightbox.ts` → Vite IIFE `public/js/manual-lightbox.js` (standalone lightbox); `public/css/manual.css`; all served through the `nowo_manual_kit` asset package |
 
@@ -77,6 +78,7 @@ file mtime and size, manifest mtime and the router base URL.
 | `Audience\ManualReaderResolverInterface` | `Audience\ManualReaderResolver` | 1.13: the reader of a root (its audiences for the current user). |
 | `Render\ReaderAwareManualRendererInterface` | `Render\ManualRenderer` | 1.13: renders a chapter for a reader (root + audiences). |
 | `Translation\MachineTranslatorInterface` | none (`machine_translation.provider`) | Machine translation provider. |
+| `Settings\ManualKitConfigProviderInterface` | `Settings\FallbackManualKitConfigProvider` (bundle configuration), or `Settings\ManualKitConfigResolver` with `settings.instance_settings: true` | 1.16: runtime settings of the providers (key, URL, timeouts, formality), read on every request; the bundle validates and clamps them. |
 | `Redirect\ChapterRedirectsInterface` | `Redirect\ChapterRedirectMap` | 1.11: chapters and anchors that moved; compiled at container build from `redirects` + the manifest's `redirects:` file. |
 
 All ports take and return scalars and bundle value objects (`ManualChapter`, `RenderedManualChapter`); no Doctrine or

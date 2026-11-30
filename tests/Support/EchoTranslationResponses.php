@@ -16,13 +16,24 @@ use Symfony\Component\HttpClient\Response\JsonMockResponse;
 final class EchoTranslationResponses
 {
     /**
+     * 1.16: every request seen (URL, Authorization header, body, timeouts), to check the runtime settings.
+     *
+     * @var list<array{url: string, authorization: string, body: array<string, mixed>, timeout: mixed, max_duration: mixed}>
+     */
+    public array $requests = [];
+
+    /**
      * @param array<string, mixed> $options
      */
     public function __invoke(string $method, string $url, array $options): JsonMockResponse
     {
-        /** @var array{q: list<string>, target: string} $body */
-        $body = json_decode((string) $options['body'], true);
+        /** @var array{q?: list<string>, text?: list<string>, target?: string, target_lang?: string} $body */
+        $body             = json_decode((string) $options['body'], true);
+        $headers          = $options['normalized_headers'] ?? [];
+        $this->requests[] = ['url' => $url, 'authorization' => (string) ($headers['authorization'][0] ?? ''), 'body' => $body, 'timeout' => $options['timeout'] ?? null, 'max_duration' => $options['max_duration'] ?? null];
+        $target           = $body['target'] ?? $body['target_lang'] ?? '';
+        $texts            = array_map(static fn (string $text): string => '[' . $target . '] ' . $text, $body['q'] ?? $body['text'] ?? []);
 
-        return new JsonMockResponse(['translatedText' => array_map(static fn (string $text): string => '[' . $body['target'] . '] ' . $text, $body['q'])]);
+        return new JsonMockResponse(['translatedText' => $texts, 'translations' => array_map(static fn (string $text): array => ['text' => $text], $texts)]);
     }
 }

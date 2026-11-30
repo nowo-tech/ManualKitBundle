@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\ManualKitBundle\Tests\Support;
 
+use Nowo\InstanceSettingsBundle\Settings\InstanceSettingsInterface;
 use Nowo\ManualKitBundle\Catalog\ManualCatalog;
 use Nowo\ManualKitBundle\Catalog\ManualCatalogInterface;
 use Nowo\ManualKitBundle\NowoManualKitBundle;
@@ -12,6 +13,7 @@ use Nowo\ManualKitBundle\Search\ManualSearch;
 use Nowo\ManualKitBundle\Search\ManualSynonymsInterface;
 use Nowo\ManualKitBundle\Security\ManualAccessInterface;
 use Nowo\ManualKitBundle\Security\ManualChapterAccessCheckerInterface;
+use Nowo\ManualKitBundle\Settings\ManualKitConfigProviderInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
 use Symfony\Bundle\FrameworkBundle\Kernel\MicroKernelTrait;
@@ -47,8 +49,9 @@ final class TestKernel extends Kernel
      * @param class-string|null $accessPolicy 1.9: host ManualAccessInterface implementation
      * @param class-string|null $catalog 1.10: host ManualCatalogInterface implementation (it decorates the bundle catalog)
      * @param class-string|null $renderer 1.10: host ManualRendererInterface implementation
+     * @param class-string|null $configProvider 1.16: host ManualKitConfigProviderInterface implementation (alias)
      */
-    public function __construct(private readonly array $manualConfig = [], private readonly bool $hostControllersOnly = false, private readonly ?string $chapterAccessChecker = null, private readonly ?string $accessPolicy = null, private readonly ?string $catalog = null, private readonly ?string $renderer = null)
+    public function __construct(private readonly array $manualConfig = [], private readonly bool $hostControllersOnly = false, private readonly ?string $chapterAccessChecker = null, private readonly ?string $accessPolicy = null, private readonly ?string $catalog = null, private readonly ?string $renderer = null, private readonly ?string $configProvider = null)
     {
         parent::__construct('test', false);
     }
@@ -70,7 +73,7 @@ final class TestKernel extends Kernel
 
     public function getCacheDir(): string
     {
-        return sys_get_temp_dir() . '/nowo-manual-kit-bundle/' . md5(serialize([$this->manualConfig, $this->hostControllersOnly, $this->chapterAccessChecker, $this->accessPolicy, $this->catalog, $this->renderer])) . '/cache';
+        return sys_get_temp_dir() . '/nowo-manual-kit-bundle/' . md5(serialize([$this->manualConfig, $this->hostControllersOnly, $this->chapterAccessChecker, $this->accessPolicy, $this->catalog, $this->renderer, $this->configProvider])) . '/cache';
     }
 
     public function getLogDir(): string
@@ -121,6 +124,15 @@ final class TestKernel extends Kernel
             $container->services()->set('test.host_renderer', $this->renderer);
             $container->services()->alias(ManualRendererInterface::class, 'test.host_renderer');
         }
+        if ($this->configProvider !== null) {
+            // 1.16: a host runtime settings source replacing the ManualKitConfigProviderInterface port.
+            $container->services()->set('test.config_provider', $this->configProvider);
+            $container->services()->alias(ManualKitConfigProviderInterface::class, 'test.config_provider')->public();
+        }
+        if (($this->manualConfig['settings']['instance_settings'] ?? false) === true) {
+            // 1.16: the Instance Settings opt-in, over an in-memory store (no database).
+            $container->services()->set(InstanceSettingsInterface::class, InMemoryInstanceSettings::class)->public();
+        }
         // 1.11: a host link map (UiKit route_links shape) for nowo:manual:redirects --route-links.
         $container->parameters()->set('test.route_links', ['base_url' => '', 'routes' => [
             'app_setup'   => ['path' => 'manual/01-install.md', 'testid' => null],
@@ -136,7 +148,7 @@ final class TestKernel extends Kernel
         // 1.9: a host machine translator for `provider: service`.
         $container->services()->set('test.machine_translator', UppercaseMachineTranslator::class)->public();
         if (isset($this->manualConfig['machine_translation'])) {
-            $container->services()->set('test.translation_responses', EchoTranslationResponses::class);
+            $container->services()->set('test.translation_responses', EchoTranslationResponses::class)->public();
             $container->extension('framework', ['http_client' => ['mock_response_factory' => 'test.translation_responses']]);
         }
         // 1.8: host templates extending the bundle chapter page (tests/Fixtures/templates, namespace @ManualTest).

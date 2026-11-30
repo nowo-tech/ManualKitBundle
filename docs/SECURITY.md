@@ -69,6 +69,7 @@ What is logged (PSR-3 `logger` service, the application's Monolog channel `app` 
 | --- | --- | --- |
 | Machine-translation request started / succeeded | `info` | `bundle`, `provider`, `target_locale`, `texts` (a count) |
 | Machine-translation request failed (timeout, transport, HTTP error, malformed answer) | `error` | the same, plus `error` (the exception class) |
+| Machine-translation settings invalid (1.16: missing / malformed key or URL, unknown formality, non-finite timeout) | `error` | the same as a request, plus `setting` (the key name, never its value) |
 
 What is never logged: the provider API key (sent in a header for DeepL, in the body for LibreTranslate), the chapter
 texts or translations, request bodies, user names or roles. Chapter pages, images and the access checks log nothing

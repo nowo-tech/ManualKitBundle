@@ -463,6 +463,46 @@ php bin/console nowo:manual:translate es --chapter=02-dashboard --force
   reviewed chapter is updated by hand, unless you pass `--force`.
 - Costs stay small: an up-to-date chapter is never sent again; only a changed source re-sends its chapter.
 
+### Key, URL and timeouts from the database or your own store
+
+1.16 (REQ-RUNTIME-004): the key, URL, timeouts and formality are read through
+`Nowo\ManualKitBundle\Settings\ManualKitConfigProviderInterface` on every provider request, so you can change or
+rotate them without a deploy or a worker restart ([CONFIGURATION](CONFIGURATION.md#runtime-settings)):
+
+```yaml
+nowo_manual_kit:
+    settings:
+        instance_settings: true             # the "manual_kit" Instance Settings section (key encrypted)
+    machine_translation:
+        provider: deepl                     # env-only: chooses the service, never from the database
+        api_key: '%env(DEEPL_API_KEY)%'     # fallback when the section has no key (DEEPL_API_KEY= in .env)
+```
+
+Or serve them yourself (a secret manager, a per-tenant table):
+
+```php
+use Nowo\ManualKitBundle\Settings\ManualKitConfig;
+use Nowo\ManualKitBundle\Settings\ManualKitConfigProviderInterface;
+
+final readonly class VaultManualKitConfigProvider implements ManualKitConfigProviderInterface
+{
+    public function __construct(private Vault $vault) {}
+
+    public function current(): ManualKitConfig
+    {
+        return new ManualKitConfig(machineTranslationApiKey: $this->vault->read('deepl'), machineTranslationFormality: 'less');
+    }
+}
+```
+
+```yaml
+# config/services.yaml
+Nowo\ManualKitBundle\Settings\ManualKitConfigProviderInterface: '@App\Manual\VaultManualKitConfigProvider'
+```
+
+Whatever the source, the bundle validates and clamps the values; a missing or malformed key or URL stops the command
+before anything is sent, and the error names the setting, never its value.
+
 ## Linking from the application
 
 `manual_href()` takes a path relative to the docs root, the way the repository links:
@@ -564,6 +604,7 @@ chapters, sections and blocks the reader may not open never match, with or witho
 | `Audience\ManualAudiences` | 1.13: `names()`, `root(name)`, `defaultRoot()`, `canSee(chapter, reader)`, `belongsTo(chapter, root)` |
 | `Audience\ManualRootResolver` | 1.13: `resolve(request)` / `forRoute(request)` → the `ManualRoot` of a request |
 | `TranslationAudit` | `run()` (what `nowo:manual:check` prints), `stamp(slug, locale)`, `anchors(markdown)` |
+| `Settings\ManualKitConfigProviderInterface` | 1.16: `current()` → `ManualKitConfig`, the runtime machine translation settings (alias it to replace the source); `Settings\ManualKitSettings::SETTINGS` lists every env-style setting |
 | `Redirect\ChapterRedirectsInterface` | 1.11: `chapterTarget(slug)`, `movedAnchors(page, from)`, `ownAnchors(page)`, `rules()` — the compiled redirect map |
 
 A useful application test renders every chapter for every audience and asserts that every in-app link, anchor and image

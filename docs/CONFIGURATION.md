@@ -26,6 +26,8 @@ nowo_manual_kit:
         image_suffix: '.phone'  # images/x.webp → images/x.phone.webp in the phone view
     standalone_lightbox: false
     cache: cache.app
+    settings:                   # 1.16: where the runtime settings come from (see Runtime settings)
+        instance_settings: false  # true: the "manual_kit" Instance Settings section over this configuration
     machine_translation:
         provider: none          # none | deepl | libretranslate | service (1.9)
         service: ''             # 1.9: with provider service, your MachineTranslatorInterface service id
@@ -42,12 +44,14 @@ The tree is strict (REQ-SF-006): unknown keys, empty `directory` / `template` / 
 1.13 audiences and roots that do not fit together (see [audiences](#audiences)), an audience the manifest or a chapter
 block names but the configuration does not,
 malformed locales, a `docs_url` or `machine_translation.url` that is not an absolute `http(s)` URL, a `deepl` provider
-without `api_key`, a `libretranslate` provider without `url`, a `service` provider without `service` and timeouts below one second stop the container compile
+without `api_key`, a `libretranslate` provider without `url` (1.16: both allowed with `settings.instance_settings: true`,
+where they may be stored instead), a `service` provider without `service` and timeouts below one second stop the container compile
 with the offending path and the allowed values, for example:
 
 ```text
-Invalid configuration for path "nowo_manual_kit.machine_translation": "nowo_manual_kit.machine_translation.url" is
-required when "provider" is "libretranslate" (e.g. http://libretranslate:5000).
+Invalid configuration for path "nowo_manual_kit": "nowo_manual_kit.machine_translation.url" is required when
+"provider" is "libretranslate" (e.g. http://libretranslate:5000). 1.16: with "settings.instance_settings: true" it may
+be stored in Instance Settings instead.
 ```
 
 ## Table of contents
@@ -70,7 +74,9 @@ required when "provider" is "libretranslate" (e.g. http://libretranslate:5000).
 - [device_views](#device_views)
 - [standalone_lightbox](#standalone_lightbox)
 - [cache](#cache)
+- [settings](#settings)
 - [machine_translation](#machine_translation)
+- [Runtime settings](#runtime-settings)
 - [Timeouts](#timeouts)
 - [Asset package](#asset-package)
 - [Container parameters](#container-parameters)
@@ -367,6 +373,13 @@ configuration), file mtime and size, manifest mtime, router base URL and (1.12) 
 after a day. Adding or removing a phone companion image does not change the key: clear the pool when you deploy new
 screenshots, as for any image size change.
 
+## settings
+
+1.16 (REQ-RUNTIME-004). `instance_settings` (default `false`): read the [runtime settings](#runtime-settings) from the
+`manual_kit` section of [nowo-tech/instance-settings-bundle](https://github.com/nowo-tech/InstanceSettingsBundle)
+(`^1.25`), over the `machine_translation` configuration. `false` keeps the 1.15 behaviour: the configuration (typically
+`%env()%`) only, and no database read.
+
 ## machine_translation
 
 `nowo:manual:translate` ([USAGE](USAGE.md#machine-translation)).
@@ -384,7 +397,57 @@ screenshots, as for any image size change.
 | `glossary_domains` | `[messages]` | Domains whose short UI labels replace bold labels in the chapters; `[]` disables it. |
 
 `deepl` needs `api_key`; `libretranslate` needs `url`. Each request logs its start, success or failure on the
-application logger without the key or the texts ([SECURITY](SECURITY.md#logging)).
+application logger without the key or the texts ([SECURITY](SECURITY.md#logging)). 1.16: `api_key`, `url`, `timeout`,
+`max_duration` and `formality` are read on every request through the config port; see [Runtime settings](#runtime-settings).
+
+## Runtime settings
+
+1.16 (REQ-RUNTIME-004). Every env-style setting of the bundle, also listed in code as
+`Nowo\ManualKitBundle\Settings\ManualKitSettings::SETTINGS` (same keys, types, defaults and flags) so a host can build
+its settings screen or seed values generically. **env_only** settings are compile-time wiring (they choose services or
+are read while the container is built): they come from this configuration only, and no provider or database value
+changes them. The others are served at runtime by `Nowo\ManualKitBundle\Settings\ManualKitConfigProviderInterface`,
+asked on **every** provider request (never fixed when the container is built), so a new value applies to the next
+request without a rebuild or a worker restart.
+
+| Key | Type | Default | Secret | env_only | Env var (suggested) / Instance Settings field |
+| --- | --- | --- | --- | --- | --- |
+| `directory` | string | `%kernel.project_dir%/docs/manual` | no | yes | — (read at build to validate audiences and redirects) |
+| `docs_url` | string | `''` | no | yes | — (container parameter of the controller and Twig) |
+| `machine_translation.provider` | enum | `none` | no | yes | — (chooses the translator service) |
+| `machine_translation.service` | string | `''` | no | yes | — (service id) |
+| `machine_translation.api_key` | string | `''` | yes | no | `DEEPL_API_KEY` / `manual_kit.api_key` (encrypted secret) |
+| `machine_translation.url` | string | `''` | no | no | `MANUAL_KIT_MACHINE_TRANSLATION_URL` / `manual_kit.url` |
+| `machine_translation.timeout` | float | `30.0` | no | no | `MANUAL_KIT_MACHINE_TRANSLATION_TIMEOUT` / `manual_kit.timeout` |
+| `machine_translation.max_duration` | float | `120.0` | no | no | `MANUAL_KIT_MACHINE_TRANSLATION_MAX_DURATION` / `manual_kit.max_duration` |
+| `machine_translation.formality` | enum | `default` | no | no | `MANUAL_KIT_MACHINE_TRANSLATION_FORMALITY` / `manual_kit.formality` |
+
+**Sources of the port** (first match wins):
+
+1. **Host alias.** Alias `ManualKitConfigProviderInterface` to your own service (secret manager, per-tenant table):
+   ```yaml
+   # config/services.yaml
+   Nowo\ManualKitBundle\Settings\ManualKitConfigProviderInterface: '@App\Manual\VaultManualKitConfigProvider'
+   ```
+2. **Instance Settings** (`settings.instance_settings: true`, with NowoInstanceSettingsBundle installed):
+   `ManualKitConfigResolver` reads the `manual_kit` section (the key is an encrypted secret); an empty field falls back
+   to the configuration. The bundle registers the section; `nowo:instance-settings:seed-from-fallbacks` copies the
+   configuration into it.
+3. **Default:** `FallbackManualKitConfigProvider`, the `machine_translation` configuration (`%env()%`), as in 1.15.
+
+**Validation (fail closed).** The bundle validates and clamps every value it receives, from any source
+(`MachineTranslationSettings`): `timeout` is clamped to 1 – 600 s and `max_duration` to `timeout` – 3600 s; a missing
+key (DeepL) or URL (LibreTranslate), a key that is not printable ASCII without spaces (at most 512 characters), a URL
+that is not an absolute `http(s)` URL without credentials (at most 2048 characters), an unknown `formality` or a
+non-finite number throws `InvalidManualKitConfigException` before anything is sent. Its message names the setting,
+never the value; the logger gets the same error with the setting name only. The key is masked in dumps.
+
+**Worker mode.** The default providers are stateless and Instance Settings memoizes for one request only, so a kept-alive
+FrankenPHP worker (kernel reset `false`) uses the value stored at the time of each request (REQ-RUNTIME-002). A host
+provider must be stateless too, or reset its memo per request / message.
+
+**Key rotation.** Create the new key at the provider, save it (Instance Settings or your store), then revoke the old
+one: the next request already uses the new key, so there is no window where neither works.
 
 ## Timeouts
 
