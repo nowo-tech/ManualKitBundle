@@ -54,6 +54,18 @@ No change is required: without the opt-in the machine translation settings still
   The `manual_kit` section (API key as an encrypted secret, URL, timeouts, formality) then wins over the configuration;
   `php bin/console nowo:instance-settings:seed-from-fallbacks` copies the current configuration into it. With the
   opt-in, `api_key` / `url` may be left out of the configuration.
+- **Stored endpoints are guarded (env-only).** A URL that does not come from `machine_translation.url` (stored in
+  Instance Settings, or returned by your provider) must be `https://api.deepl.com` / `https://api-free.deepl.com` for
+  DeepL, or a host listed in the new env-only `machine_translation.allowed_hosts` for LibreTranslate (https only unless
+  `machine_translation.allow_http: true`), and must not resolve to a private, loopback, link-local or reserved
+  address. Keep an internal LibreTranslate (`http://libretranslate:5000`) in the configuration / `.env`: the configured
+  URL is not restricted. Provider requests no longer follow redirects.
+  ```yaml
+  nowo_manual_kit:
+      machine_translation:
+          allowed_hosts: [libretranslate.example.com]   # LibreTranslate hosts a stored URL may name
+          allow_http: false
+  ```
 - **Optional: your own source.** Alias `Nowo\ManualKitBundle\Settings\ManualKitConfigProviderInterface` to your service
   (it must be stateless or reset per request in FrankenPHP worker mode). The bundle still validates every value.
 - Code that built `DeepLTranslator` / `LibreTranslateTranslator` directly keeps working; the new last argument

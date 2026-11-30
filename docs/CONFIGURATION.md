@@ -35,6 +35,8 @@ nowo_manual_kit:
         url: ''
         timeout: 30             # seconds, idle timeout of each provider request
         max_duration: 120       # seconds, hard deadline of each provider request
+        allowed_hosts: []       # 1.16, env-only: LibreTranslate hosts a stored URL may name
+        allow_http: false       # 1.16, env-only: accept http:// for such a URL
         formality: default      # default | less | more
         languages: {}
         glossary_domains: [messages]
@@ -394,6 +396,8 @@ screenshots, as for any image size change.
 | `max_duration` | `120` | Hard deadline of each provider request, connection included, in seconds (`max_duration`; at least `timeout`). |
 | `formality` | `default` | DeepL register: `default`, `less` or `more` (sent as `prefer_*`). |
 | `languages` | `{}` | Locale => provider language, e.g. `{pt: PT-BR}`. DeepL defaults: `en` → `EN-GB`, `pt` → `PT-PT`. |
+| `allowed_hosts` | `[]` | 1.16, env-only: LibreTranslate hosts a URL from the database or a host provider may name (exact match; see [Runtime settings](#runtime-settings)). |
+| `allow_http` | `false` | 1.16, env-only: accept `http://` for such a LibreTranslate URL. |
 | `glossary_domains` | `[messages]` | Domains whose short UI labels replace bold labels in the chapters; `[]` disables it. |
 
 `deepl` needs `api_key`; `libretranslate` needs `url`. Each request logs its start, success or failure on the
@@ -416,6 +420,8 @@ request without a rebuild or a worker restart.
 | `docs_url` | string | `''` | no | yes | — (container parameter of the controller and Twig) |
 | `machine_translation.provider` | enum | `none` | no | yes | — (chooses the translator service) |
 | `machine_translation.service` | string | `''` | no | yes | — (service id) |
+| `machine_translation.allowed_hosts` | list | `[]` | no | yes | — (LibreTranslate hosts a URL from the database or a host provider may name) |
+| `machine_translation.allow_http` | bool | `false` | no | yes | — (accept `http://` for such a LibreTranslate URL) |
 | `machine_translation.api_key` | string | `''` | yes | no | `DEEPL_API_KEY` / `manual_kit.api_key` (encrypted secret) |
 | `machine_translation.url` | string | `''` | no | no | `MANUAL_KIT_MACHINE_TRANSLATION_URL` / `manual_kit.url` |
 | `machine_translation.timeout` | float | `30.0` | no | no | `MANUAL_KIT_MACHINE_TRANSLATION_TIMEOUT` / `manual_kit.timeout` |
@@ -434,6 +440,16 @@ request without a rebuild or a worker restart.
    to the configuration. The bundle registers the section; `nowo:instance-settings:seed-from-fallbacks` copies the
    configuration into it.
 3. **Default:** `FallbackManualKitConfigProvider`, the `machine_translation` configuration (`%env()%`), as in 1.15.
+
+**Endpoint guard (env-only, audit ZFI-M1).** A URL that is not the configured `machine_translation.url` (stored in
+Instance Settings or returned by a host provider) decides where the key and the chapter text go, so it must pass
+`EndpointPolicy` before anything is sent: DeepL only `https://api.deepl.com` or `https://api-free.deepl.com` (port 443);
+LibreTranslate only a host listed in `machine_translation.allowed_hosts` (exact match, default `[]` = refused), over
+https unless `machine_translation.allow_http` is true; and every address the host resolves to (or the IP literal) must
+be global: private, loopback, link-local, CGNAT and reserved ranges are refused. The checked address is pinned for the
+request (HttpClient `resolve`), so the DNS answer cannot change in between. The configured URL itself keeps the 1.15
+behaviour (an internal LibreTranslate such as `http://libretranslate:5000` stays in `.env`). Requests never follow
+redirects (`max_redirects: 0`).
 
 **Validation (fail closed).** The bundle validates and clamps every value it receives, from any source
 (`MachineTranslationSettings`): `timeout` is clamped to 1 – 600 s and `max_duration` to `timeout` – 3600 s; a missing

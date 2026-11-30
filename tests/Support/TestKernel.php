@@ -13,6 +13,7 @@ use Nowo\ManualKitBundle\Search\ManualSearch;
 use Nowo\ManualKitBundle\Search\ManualSynonymsInterface;
 use Nowo\ManualKitBundle\Security\ManualAccessInterface;
 use Nowo\ManualKitBundle\Security\ManualChapterAccessCheckerInterface;
+use Nowo\ManualKitBundle\Settings\EndpointPolicy;
 use Nowo\ManualKitBundle\Settings\ManualKitConfigProviderInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
@@ -27,6 +28,7 @@ use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 use Twig\Extra\TwigExtraBundle\TwigExtraBundle;
 
 use function dirname;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\closure;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 /**
@@ -148,6 +150,11 @@ final class TestKernel extends Kernel
         // 1.9: a host machine translator for `provider: service`.
         $container->services()->set('test.machine_translator', UppercaseMachineTranslator::class)->public();
         if (isset($this->manualConfig['machine_translation'])) {
+            $machine = $this->manualConfig['machine_translation'];
+            // 1.16 (ZFI-M1): the endpoint guard with a static resolver instead of DNS.
+            $container->services()->set('test.host_resolver', StaticHostResolver::class);
+            $container->services()->set('nowo_manual_kit.endpoint_policy', EndpointPolicy::class)
+                ->args([$machine['url'] ?? '', $machine['allowed_hosts'] ?? [], $machine['allow_http'] ?? false, closure(service('test.host_resolver'))]);
             $container->services()->set('test.translation_responses', EchoTranslationResponses::class)->public();
             $container->extension('framework', ['http_client' => ['mock_response_factory' => 'test.translation_responses']]);
         }

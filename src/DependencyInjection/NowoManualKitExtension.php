@@ -14,6 +14,7 @@ use Nowo\ManualKitBundle\Redirect\RedirectMapCompiler;
 use Nowo\ManualKitBundle\Redirect\RedirectMapLoader;
 use Nowo\ManualKitBundle\Render\DeviceViews;
 use Nowo\ManualKitBundle\Render\ManualRenderer;
+use Nowo\ManualKitBundle\Settings\EndpointPolicy;
 use Nowo\ManualKitBundle\Settings\FallbackManualKitConfigProvider;
 use Nowo\ManualKitBundle\Settings\ManualKitConfig;
 use Nowo\ManualKitBundle\Settings\ManualKitConfigProviderInterface;
@@ -78,7 +79,7 @@ final class NowoManualKitExtension extends Extension implements PrependExtension
      */
     public function load(array $configs, ContainerBuilder $container): void
     {
-        /** @var array{directory: string, source_locale: string, locales: list<string>, role: string, admin_role: string|null, audiences: array<string, string>, default_audience: string, default_firewalls: list<string>, roots: array<string, array{audiences: list<string>, role: string, home: string, firewalls: list<string>}>, docs_url: string, in_app: bool, template: string, layout: string, groups: list<array{key: string, label: string|null, translation_domain: string}>, redirects: array<string, string>, device_views: array{enabled: bool, breakpoint: int, image_suffix: string}, standalone_lightbox: bool, cache: string, settings: array{instance_settings: bool}, machine_translation: array{provider: string, service: string, api_key: string, url: string, formality: string, languages: array<string, string>, timeout: float|int, max_duration: float|int, glossary_domains: list<string>}} $config */
+        /** @var array{directory: string, source_locale: string, locales: list<string>, role: string, admin_role: string|null, audiences: array<string, string>, default_audience: string, default_firewalls: list<string>, roots: array<string, array{audiences: list<string>, role: string, home: string, firewalls: list<string>}>, docs_url: string, in_app: bool, template: string, layout: string, groups: list<array{key: string, label: string|null, translation_domain: string}>, redirects: array<string, string>, device_views: array{enabled: bool, breakpoint: int, image_suffix: string}, standalone_lightbox: bool, cache: string, settings: array{instance_settings: bool}, machine_translation: array{provider: string, service: string, api_key: string, url: string, formality: string, languages: array<string, string>, allowed_hosts: list<string>, allow_http: bool, timeout: float|int, max_duration: float|int, glossary_domains: list<string>}} $config */
         $config = $this->processConfiguration(new Configuration(), $configs);
         // 1.13: admin_role and audiences.admin are one setting.
         $admin                                       = $this->adminAttribute($config['admin_role'], $config['audiences']);
@@ -112,10 +113,13 @@ final class NowoManualKitExtension extends Extension implements PrependExtension
         $this->registerConfigProvider($container, $config['settings']['instance_settings'], $machine);
         $logger   = new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE);
         $settings = new Reference(ManualKitConfigProviderInterface::class);
+        // 1.16 (ZFI-M1): env-only guard of an endpoint that does not come from this configuration.
+        $container->setDefinition('nowo_manual_kit.endpoint_policy', new Definition(EndpointPolicy::class, [$machine['url'], $machine['allowed_hosts'], $machine['allow_http']]));
+        $endpoints = new Reference('nowo_manual_kit.endpoint_policy');
         // 1.16: the key, URL, timeouts and formality are read from the config port on every request (REQ-RUNTIME-004).
         $translator = match ($machine['provider']) {
-            'deepl'          => new Definition(DeepLTranslator::class, ['$httpClient' => new Reference('http_client'), '$apiKey' => '', '$languages' => $machine['languages'], '$logger' => $logger, '$config' => $settings]),
-            'libretranslate' => new Definition(LibreTranslateTranslator::class, ['$httpClient' => new Reference('http_client'), '$url' => '', '$languages' => $machine['languages'], '$logger' => $logger, '$config' => $settings]),
+            'deepl'          => new Definition(DeepLTranslator::class, ['$httpClient' => new Reference('http_client'), '$apiKey' => '', '$languages' => $machine['languages'], '$logger' => $logger, '$config' => $settings, '$endpoints' => $endpoints]),
+            'libretranslate' => new Definition(LibreTranslateTranslator::class, ['$httpClient' => new Reference('http_client'), '$url' => '', '$languages' => $machine['languages'], '$logger' => $logger, '$config' => $settings, '$endpoints' => $endpoints]),
             default          => null,
         };
         if ($translator instanceof Definition) {

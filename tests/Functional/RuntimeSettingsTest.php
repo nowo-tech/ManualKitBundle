@@ -12,6 +12,7 @@ use Nowo\ManualKitBundle\Settings\ManualKitSettingsSection;
 use Nowo\ManualKitBundle\Tests\Support\EchoTranslationResponses;
 use Nowo\ManualKitBundle\Tests\Support\HostManualKitConfigProvider;
 use Nowo\ManualKitBundle\Tests\Support\InMemoryInstanceSettings;
+use Nowo\ManualKitBundle\Tests\Support\StaticHostResolver;
 use Nowo\ManualKitBundle\Tests\Support\TestKernel;
 use Nowo\ManualKitBundle\Translation\MachineTranslatorInterface;
 use PHPUnit\Framework\TestCase;
@@ -49,7 +50,7 @@ final class RuntimeSettingsTest extends TestCase
             $store->secrets['manual_kit.api_key'] = 'first-key:fx';
             $translator->translate(['Hello'], 'en', 'es');
             $store->secrets['manual_kit.api_key']  = 'second-key';
-            $store->values['manual_kit.url']       = 'https://deepl.internal.example';
+            $store->values['manual_kit.url']       = 'https://api.deepl.com';
             $store->values['manual_kit.timeout']   = 3;
             $store->values['manual_kit.formality'] = 'less';
             $translator->translate(['Hello'], 'en', 'es');
@@ -59,7 +60,21 @@ final class RuntimeSettingsTest extends TestCase
             self::assertSame('https://api-free.deepl.com/v2/translate', $requests[0]['url']);
             self::assertSame('Authorization: DeepL-Auth-Key first-key:fx', $requests[0]['authorization']);
             self::assertSame('prefer_more', $requests[0]['body']['formality']);
-            self::assertSame('https://deepl.internal.example/v2/translate', $requests[1]['url']);
+            self::assertSame('https://api.deepl.com/v2/translate', $requests[1]['url']);
+            self::assertSame(['api.deepl.com' => StaticHostResolver::ADDRESS], $requests[1]['resolve'], 'the checked address is pinned');
+            self::assertSame([], $requests[0]['resolve'], 'the built-in endpoint is trusted');
+            self::assertSame(0, $requests[1]['max_redirects']);
+
+            // ZFI-M1: a stored URL elsewhere never receives the key.
+            $store->values['manual_kit.url'] = 'https://attacker.example';
+            try {
+                $translator->translate(['Hello'], 'en', 'es');
+                self::fail('A stored URL outside DeepL must be refused.');
+            } catch (InvalidManualKitConfigException $e) {
+                self::assertSame('machine_translation.url', $e->setting);
+                self::assertStringNotContainsString('second-key', $e->getMessage());
+            }
+            self::assertCount(2, self::responses($container)->requests, 'nothing sent to the stored host');
             self::assertSame('Authorization: DeepL-Auth-Key second-key', $requests[1]['authorization']);
             self::assertSame('prefer_less', $requests[1]['body']['formality']);
             self::assertSame(3.0, $requests[1]['timeout']);
@@ -92,7 +107,7 @@ final class RuntimeSettingsTest extends TestCase
 
     public function testLibreTranslateUrlFromInstanceSettings(): void
     {
-        $kernel = new TestKernel(['settings' => ['instance_settings' => true], 'machine_translation' => ['provider' => 'libretranslate']]);
+        $kernel = new TestKernel(['settings' => ['instance_settings' => true], 'machine_translation' => ['provider' => 'libretranslate', 'allowed_hosts' => ['libretranslate'], 'allow_http' => true]]);
         $kernel->boot();
 
         try {
@@ -102,9 +117,18 @@ final class RuntimeSettingsTest extends TestCase
             $translator = $container->get('nowo_manual_kit.machine_translator');
             self::assertInstanceOf(MachineTranslatorInterface::class, $translator);
 
+            $store->values['manual_kit.url'] = 'http://libre.other:5000';
+            try {
+                $translator->translate(['Hello'], 'en', 'es');
+                self::fail('A host outside allowed_hosts must be refused.');
+            } catch (InvalidManualKitConfigException $e) {
+                self::assertStringContainsString('allowed_hosts', $e->getMessage());
+            }
+
             $store->values['manual_kit.url'] = 'http://libretranslate:5000';
             self::assertSame(['[es] Hello'], $translator->translate(['Hello'], 'en', 'es'));
             self::assertSame('http://libretranslate:5000/translate', self::responses($container)->requests[0]['url']);
+            self::assertSame(['libretranslate' => StaticHostResolver::ADDRESS], self::responses($container)->requests[0]['resolve']);
         } finally {
             $kernel->shutdown();
         }

@@ -44,7 +44,7 @@ final class BundleBootTest extends TestCase
             'standalone_lightbox' => false,
             'cache'               => 'cache.app',
             'settings'            => ['instance_settings' => false],
-            'machine_translation' => ['provider' => 'none', 'service' => '', 'api_key' => '', 'url' => '', 'timeout' => 30.0, 'max_duration' => 120.0, 'formality' => 'default', 'languages' => [], 'glossary_domains' => ['messages']],
+            'machine_translation' => ['provider' => 'none', 'service' => '', 'api_key' => '', 'url' => '', 'timeout' => 30.0, 'max_duration' => 120.0, 'allowed_hosts' => [], 'allow_http' => false, 'formality' => 'default', 'languages' => [], 'glossary_domains' => ['messages']],
         ], new Processor()->processConfiguration(new Configuration(), []));
     }
 

@@ -139,7 +139,9 @@ listed in "On this page", and translation commands skip it.
 - **FR-MT-006** (1.16, REQ-RUNTIME-004) `Settings\ManualKitConfigProviderInterface`: the key, URL, timeouts and
   formality of the providers are read through this port on every request (default: bundle configuration; opt-in
   `settings.instance_settings`: the `manual_kit` Instance Settings section over it; host override by alias), validated
-  and clamped by `MachineTranslationSettings` (missing / invalid value fails closed, never logged), and declared in
+  and clamped by `MachineTranslationSettings` (missing / invalid value fails closed, never logged), a URL that is not
+  the configured one guarded by `EndpointPolicy` (env-only host allowlists, global addresses only, pinned, no
+  redirects), and declared in
   `ManualKitSettings::SETTINGS` (env-only: compile-time wiring).
 
 ### Chapter redirects (1.11, [spec 003](../003-chapter-redirects/spec.md))

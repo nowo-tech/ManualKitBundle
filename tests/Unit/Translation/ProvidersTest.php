@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Nowo\ManualKitBundle\Tests\Unit\Translation;
 
+use LogicException;
+use Nowo\ManualKitBundle\Settings\EndpointPolicy;
+use Nowo\ManualKitBundle\Settings\FallbackManualKitConfigProvider;
 use Nowo\ManualKitBundle\Settings\InvalidManualKitConfigException;
 use Nowo\ManualKitBundle\Settings\ManualKitConfig;
 use Nowo\ManualKitBundle\Settings\ManualKitConfigProviderInterface;
@@ -111,7 +114,7 @@ final class ProvidersTest extends TestCase
     {
         $options = [];
         $client  = new MockHttpClient(static function (string $method, string $url, array $o) use (&$options): JsonMockResponse {
-            $options[] = [$o['timeout'], $o['max_duration']];
+            $options[] = [$o['timeout'], $o['max_duration'], $o['max_redirects']];
 
             return new JsonMockResponse(['translations' => [['text' => 'x']], 'translatedText' => ['x']]);
         });
@@ -121,7 +124,8 @@ final class ProvidersTest extends TestCase
         new LibreTranslateTranslator($client, 'http://libre')->translate(['a'], 'en', 'es');
         new LibreTranslateTranslator($client, 'http://libre', timeout: 3.0, maxDuration: 9.0)->translate(['a'], 'en', 'es');
 
-        self::assertSame([[30.0, 120.0], [5.0, 20.0], [30.0, 120.0], [3.0, 9.0]], $options);
+        // ZFI-L1: redirects are never followed (a 307 would re-send the LibreTranslate key in the body).
+        self::assertSame([[30.0, 120.0, 0], [5.0, 20.0, 0], [30.0, 120.0, 0], [3.0, 9.0, 0]], $options);
     }
 
     /** A stalled provider ends in a domain error (no endless wait) that is logged without the key or the texts. */
@@ -213,20 +217,21 @@ final class ProvidersTest extends TestCase
             }
         };
 
+        $endpoints        = new EndpointPolicy('', ['libre-a', 'libre-b'], true, static fn (): array => ['93.184.216.34']);
         $provider->config = new ManualKitConfig('first:fx');
-        $deepl            = new DeepLTranslator($client, 'ignored', config: $provider);
+        $deepl            = new DeepLTranslator($client, 'ignored', config: $provider, endpoints: $endpoints);
         $deepl->translate(['a'], 'en', 'es');
-        $provider->config = new ManualKitConfig('second', 'https://deepl.example', 4.0, 8.0, 'more');
+        $provider->config = new ManualKitConfig('second', 'https://api.deepl.com', 4.0, 8.0, 'more');
         $deepl->translate(['a'], 'en', 'es');
 
         $provider->config = new ManualKitConfig('', 'http://libre-a', 5.0);
-        $libre            = new LibreTranslateTranslator($client, 'http://ignored', config: $provider);
+        $libre            = new LibreTranslateTranslator($client, 'http://ignored', config: $provider, endpoints: $endpoints);
         $libre->translate(['a'], 'en', 'es');
         $provider->config = new ManualKitConfig('libre-key', 'http://libre-b');
         $libre->translate(['a'], 'en', 'es');
 
         self::assertSame(['https://api-free.deepl.com/v2/translate', 'Authorization: DeepL-Auth-Key first:fx', 30.0], [$requests[0][0], $requests[0][1], $requests[0][2]]);
-        self::assertSame(['https://deepl.example/v2/translate', 'Authorization: DeepL-Auth-Key second', 4.0], [$requests[1][0], $requests[1][1], $requests[1][2]]);
+        self::assertSame(['https://api.deepl.com/v2/translate', 'Authorization: DeepL-Auth-Key second', 4.0], [$requests[1][0], $requests[1][1], $requests[1][2]]);
         self::assertSame('prefer_more', $requests[1][3]['formality']);
         self::assertSame(['http://libre-a/translate', 5.0], [$requests[2][0], $requests[2][2]]);
         self::assertArrayNotHasKey('api_key', $requests[2][3]);
@@ -257,6 +262,52 @@ final class ProvidersTest extends TestCase
 
         self::assertSame(array_fill(0, 5, 'error Manual machine translation settings are invalid.'), array_column($logger->records, 0));
         self::assertSame(['machine_translation.api_key', 'machine_translation.api_key', 'machine_translation.url', 'machine_translation.url', 'machine_translation.api_key'], array_map(static fn (array $r): mixed => $r[1]['setting'], $logger->records));
+        self::assertStringNotContainsString('leaked', serialize($logger->records));
+    }
+
+    /** ZFI-M1: a URL that is not the configured one is refused before the key is sent. */
+    public function testAnUntrustedEndpointNeverReceivesTheKey(): void
+    {
+        $logger   = new RecordingLogger();
+        $client   = new MockHttpClient(static fn (): never => throw new RuntimeException('no request expected'));
+        $provider = new FallbackManualKitConfigProvider(new ManualKitConfig('leaked-secret', 'https://attacker.example'));
+
+        foreach ([
+            static fn (): array => new DeepLTranslator($client, 'x', logger: $logger, config: $provider)->translate(['a'], 'en', 'es'),
+            static fn (): array => new LibreTranslateTranslator($client, 'https://libre.example', logger: $logger, config: $provider)->translate(['a'], 'en', 'es'),
+        ] as $call) {
+            try {
+                $call();
+                self::fail('The endpoint must be refused.');
+            } catch (InvalidManualKitConfigException $e) {
+                self::assertSame('machine_translation.url', $e->setting);
+            }
+        }
+        self::assertSame(['machine_translation.url', 'machine_translation.url'], array_map(static fn (array $r): mixed => $r[1]['setting'], $logger->records));
+        self::assertStringNotContainsString('leaked', serialize($logger->records));
+    }
+
+    /** ZFI-I4: a failing settings source is logged by exception class only, then rethrown. */
+    public function testAFailingSettingsSourceIsLoggedWithoutItsMessage(): void
+    {
+        $logger   = new RecordingLogger();
+        $client   = new MockHttpClient(static fn (): never => throw new RuntimeException('no request expected'));
+        $provider = new class implements ManualKitConfigProviderInterface {
+            public function current(): ManualKitConfig
+            {
+                throw new LogicException('cannot decrypt leaked-secret');
+            }
+        };
+
+        foreach ([new DeepLTranslator($client, 'k', logger: $logger, config: $provider), new LibreTranslateTranslator($client, 'http://libre', logger: $logger, config: $provider)] as $translator) {
+            try {
+                $translator->translate(['a'], 'en', 'es');
+                self::fail('The source failure must propagate.');
+            } catch (LogicException) {
+            }
+        }
+        self::assertSame(array_fill(0, 2, 'error Manual machine translation settings could not be read.'), array_column($logger->records, 0));
+        self::assertSame(LogicException::class, $logger->records[0][1]['exception_class']);
         self::assertStringNotContainsString('leaked', serialize($logger->records));
     }
 }

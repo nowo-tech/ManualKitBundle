@@ -135,6 +135,7 @@ out of scope; the built `public/js/manual-lightbox.js` is listed as the output o
 | `Settings/ManualKitSettings.php` | Declared settings (key, type, default, secret, env_only) | FR-MT-006 |
 | `Settings/MachineTranslationSettings.php` | Validation and clamping (fail closed) | FR-MT-006 |
 | `Settings/InvalidManualKitConfigException.php` | Missing / invalid setting error | FR-MT-006 |
+| `Settings/EndpointPolicy.php` | Env-only guard of a non-configured endpoint (host allowlists, global addresses, pin) | FR-MT-006 |
 
 ## Frontend assets
 
@@ -185,10 +186,10 @@ out of scope; the built `public/js/manual-lightbox.js` is listed as the output o
 | Search | 7 |
 | Twig | 5 |
 | Machine translation | 5 |
-| Runtime settings (1.16) | 8 |
+| Runtime settings (1.16) | 9 |
 | Frontend assets | 10 |
 | Build outputs | 3 |
 | Translations | 7 |
-| **Total** | **94** |
+| **Total** | **95** |
 
-Audit: `find src -type f -not -name '*.test.ts' | wc -l` → **94** (excluded: 7 `*.test.ts`: `anchor-redirects`, `device-views`, `register-lightbox`, `manual_lightbox_controller`, `motion`, `logger`, `script-loaded`).
+Audit: `find src -type f -not -name '*.test.ts' | wc -l` → **95** (excluded: 7 `*.test.ts`: `anchor-redirects`, `device-views`, `register-lightbox`, `manual_lightbox_controller`, `motion`, `logger`, `script-loaded`).

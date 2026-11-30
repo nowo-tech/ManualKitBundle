@@ -48,17 +48,19 @@ final class ManualKitSettings
     /**
      * Configuration key (under `nowo_manual_kit`) => declaration.
      *
-     * @var array<string, array{type: 'enum'|'float'|'string', default: float|string, secret: bool, env_only: bool, env: string|null, field: string|null}>
+     * @var array<string, array{type: 'bool'|'enum'|'float'|'list'|'string', default: bool|float|list<string>|string, secret: bool, env_only: bool, env: string|null, field: string|null}>
      */
     public const array SETTINGS = [
-        'directory'                        => ['type' => 'string', 'default' => '%kernel.project_dir%/docs/manual', 'secret' => false, 'env_only' => true, 'env' => null, 'field' => null],
-        'docs_url'                         => ['type' => 'string', 'default' => '', 'secret' => false, 'env_only' => true, 'env' => null, 'field' => null],
-        'machine_translation.provider'     => ['type' => 'enum', 'default' => 'none', 'secret' => false, 'env_only' => true, 'env' => null, 'field' => null],
-        'machine_translation.service'      => ['type' => 'string', 'default' => '', 'secret' => false, 'env_only' => true, 'env' => null, 'field' => null],
-        'machine_translation.api_key'      => ['type' => 'string', 'default' => '', 'secret' => true, 'env_only' => false, 'env' => 'DEEPL_API_KEY', 'field' => 'api_key'],
-        'machine_translation.url'          => ['type' => 'string', 'default' => '', 'secret' => false, 'env_only' => false, 'env' => 'MANUAL_KIT_MACHINE_TRANSLATION_URL', 'field' => 'url'],
-        'machine_translation.timeout'      => ['type' => 'float', 'default' => self::DEFAULT_TIMEOUT, 'secret' => false, 'env_only' => false, 'env' => 'MANUAL_KIT_MACHINE_TRANSLATION_TIMEOUT', 'field' => 'timeout'],
-        'machine_translation.max_duration' => ['type' => 'float', 'default' => self::DEFAULT_MAX_DURATION, 'secret' => false, 'env_only' => false, 'env' => 'MANUAL_KIT_MACHINE_TRANSLATION_MAX_DURATION', 'field' => 'max_duration'],
-        'machine_translation.formality'    => ['type' => 'enum', 'default' => 'default', 'secret' => false, 'env_only' => false, 'env' => 'MANUAL_KIT_MACHINE_TRANSLATION_FORMALITY', 'field' => 'formality'],
+        'directory'                         => ['type' => 'string', 'default' => '%kernel.project_dir%/docs/manual', 'secret' => false, 'env_only' => true, 'env' => null, 'field' => null],
+        'docs_url'                          => ['type' => 'string', 'default' => '', 'secret' => false, 'env_only' => true, 'env' => null, 'field' => null],
+        'machine_translation.provider'      => ['type' => 'enum', 'default' => 'none', 'secret' => false, 'env_only' => true, 'env' => null, 'field' => null],
+        'machine_translation.service'       => ['type' => 'string', 'default' => '', 'secret' => false, 'env_only' => true, 'env' => null, 'field' => null],
+        'machine_translation.allowed_hosts' => ['type' => 'list', 'default' => [], 'secret' => false, 'env_only' => true, 'env' => null, 'field' => null],
+        'machine_translation.allow_http'    => ['type' => 'bool', 'default' => false, 'secret' => false, 'env_only' => true, 'env' => null, 'field' => null],
+        'machine_translation.api_key'       => ['type' => 'string', 'default' => '', 'secret' => true, 'env_only' => false, 'env' => 'DEEPL_API_KEY', 'field' => 'api_key'],
+        'machine_translation.url'           => ['type' => 'string', 'default' => '', 'secret' => false, 'env_only' => false, 'env' => 'MANUAL_KIT_MACHINE_TRANSLATION_URL', 'field' => 'url'],
+        'machine_translation.timeout'       => ['type' => 'float', 'default' => self::DEFAULT_TIMEOUT, 'secret' => false, 'env_only' => false, 'env' => 'MANUAL_KIT_MACHINE_TRANSLATION_TIMEOUT', 'field' => 'timeout'],
+        'machine_translation.max_duration'  => ['type' => 'float', 'default' => self::DEFAULT_MAX_DURATION, 'secret' => false, 'env_only' => false, 'env' => 'MANUAL_KIT_MACHINE_TRANSLATION_MAX_DURATION', 'field' => 'max_duration'],
+        'machine_translation.formality'     => ['type' => 'enum', 'default' => 'default', 'secret' => false, 'env_only' => false, 'env' => 'MANUAL_KIT_MACHINE_TRANSLATION_FORMALITY', 'field' => 'formality'],
     ];
 }

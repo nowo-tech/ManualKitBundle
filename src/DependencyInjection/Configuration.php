@@ -14,6 +14,7 @@ use function array_unique;
 use function count;
 use function is_array;
 use function is_string;
+use function preg_match;
 use function sprintf;
 use function trim;
 
@@ -288,6 +289,20 @@ final class Configuration implements ConfigurationInterface
                             ->info('Hard deadline in seconds of each provider request, connection included (HttpClient "max_duration").')
                             ->defaultValue(120.0)
                             ->min(1.0)
+                        ->end()
+                        ->arrayNode('allowed_hosts')
+                            ->info('1.16 (env-only): LibreTranslate hosts a URL that does not come from this configuration (Instance Settings, a host provider) may name, exact match. Empty: such a URL is refused. The configured "url" is always allowed.')
+                            ->scalarPrototype()
+                                ->validate()
+                                    ->ifTrue(static fn (mixed $host): bool => !is_string($host) || preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$|^[0-9a-f:.]+$/i', $host) !== 1)
+                                    ->thenInvalid('"nowo_manual_kit.machine_translation.allowed_hosts" entries must be host names or IP addresses (no scheme, port or path), got %s.')
+                                ->end()
+                            ->end()
+                            ->defaultValue([])
+                        ->end()
+                        ->booleanNode('allow_http')
+                            ->info('1.16 (env-only): accept http:// for a LibreTranslate URL that does not come from this configuration (default: https only).')
+                            ->defaultFalse()
                         ->end()
                         ->enumNode('formality')
                             ->info('DeepL register: default, less (informal "tú / du") or more.')
