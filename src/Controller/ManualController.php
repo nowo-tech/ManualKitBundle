@@ -44,6 +44,7 @@ use function basename;
 use function count;
 use function htmlspecialchars;
 use function http_build_query;
+use function in_array;
 use function is_file;
 use function is_int;
 use function is_string;
@@ -168,14 +169,26 @@ final readonly class ManualController
             throw new NotFoundHttpException();
         }
 
-        $response = new BinaryFileResponse($path, Response::HTTP_OK, [], false, null, true, true);
-        $response->setPrivate();
-        $response->setMaxAge(86400);
-        $response->headers->set('X-Content-Type-Options', 'nosniff');
-        // An SVG must never run script in the application's origin.
-        $response->headers->set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+        return $this->imageResponse($path);
+    }
 
-        return $response;
+    /**
+     * 1.17: a localized manual image (`images/<locale>/x.webp`). The locale must be a configured translation locale
+     * (never the source one), and the image one a chapter of that locale shows to a reader who may open it.
+     */
+    #[Route('/images/{locale}/{file}', name: 'nowo_manual_image_locale', requirements: ['locale' => '[A-Za-z]{2,3}(?:[_-][A-Za-z0-9]{2,8})*', 'file' => '[A-Za-z0-9][A-Za-z0-9._-]*\.(?:webp|png|jpe?g|gif|svg)'], methods: ['GET'], priority: 10)]
+    public function localizedImage(Request $request, string $locale, string $file): BinaryFileResponse
+    {
+        $reader = $this->reader($request);
+        if (!in_array($locale, $this->catalog->locales(), true) || !$this->catalog->translates($locale)) {
+            throw new NotFoundHttpException();
+        }
+        $path = $this->confinedImage(basename($file), $locale);
+        if ($path === null || !$this->imageReadable(basename($file), $locale, $reader, $locale)) {
+            throw new NotFoundHttpException();
+        }
+
+        return $this->imageResponse($path);
     }
 
     /**
@@ -502,13 +515,28 @@ final readonly class ManualController
     }
 
     /**
+     * The response of a manual image file: private, sandboxed (an SVG never runs script in the application's origin).
+     */
+    private function imageResponse(string $path): BinaryFileResponse
+    {
+        $response = new BinaryFileResponse($path, Response::HTTP_OK, [], false, null, true, true);
+        $response->setPrivate();
+        $response->setMaxAge(86400);
+        $response->headers->set('X-Content-Type-Options', 'nosniff');
+        // An SVG must never run script in the application's origin.
+        $response->headers->set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+
+        return $response;
+    }
+
+    /**
      * The real path of an image file inside the manual's images directory, else null: a symbolic link pointing out of
      * it is refused.
      */
-    private function confinedImage(string $file): ?string
+    private function confinedImage(string $file, ?string $locale = null): ?string
     {
         $directory = realpath($this->catalog->directory() . '/images');
-        $path      = $directory === false ? false : realpath($directory . '/' . $file);
+        $path      = $directory === false ? false : realpath($directory . '/' . ($locale === null ? '' : $locale . '/') . $file);
 
         return $path !== false && is_file($path) && str_starts_with($path, $directory . '/') ? $path : null;
     }
@@ -517,7 +545,7 @@ final readonly class ManualController
      * Whether a member's chapters show this image: screenshots of the administrators' chapters and blocks stay with
      * them. The member renderings are cached, so this costs a lookup per chapter.
      */
-    private function imageReadable(string $file, string $locale, ManualReader $reader): bool
+    private function imageReadable(string $file, string $locale, ManualReader $reader, ?string $folder = null): bool
     {
         $root     = $this->root($reader);
         $readable = $this->readableChapters($locale, $reader);
@@ -527,7 +555,9 @@ final readonly class ManualController
         }
 
         // Audit KN-M-L1: only images shown in a chapter the viewer may open, rendered for their audience and root.
-        $src = '"' . $this->urls->generate($root->routeName(ManualRenderer::IMAGE_ROUTE), ['file' => $file]) . '"';
+        $src = '"' . ($folder === null
+            ? $this->urls->generate($root->routeName(ManualRenderer::IMAGE_ROUTE), ['file' => $file])
+            : $this->urls->generate($root->routeName(ManualRenderer::IMAGE_LOCALE_ROUTE), ['locale' => $folder, 'file' => $file])) . '"';
         foreach ($readable as $chapter) {
             if (str_contains($this->render($chapter, $reader)->html, $src)) {
                 return true;

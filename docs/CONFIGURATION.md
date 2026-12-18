@@ -91,6 +91,27 @@ locale (`es/`, `de/` …). Only chapters listed in the manifest are ever served.
 1.6: the manual may have sub-folders for nested chapters (`parent` in the manifest, see
 [USAGE](USAGE.md#sub-pages)); no configuration is involved and no file outside `directory` is ever served for them.
 
+### Localized images
+
+1.17: no configuration key, a folder convention. Screenshots of a translation locale live next to the shared ones:
+
+```text
+images/x.webp          # shared (the source locale, and any chapter without a localized copy)
+images/es/x.webp       # the Spanish copy of x.webp
+images/es/x.phone.webp # optional phone companion of the Spanish copy
+```
+
+- A chapter served from a translation file in locale `es` shows `images/es/x.webp` for `images/x.webp` (the Markdown
+  keeps `../images/x.webp`) when that file exists; else the shared `images/x.webp`. A chapter served from the source
+  text (no translation yet) and the source locale itself always use `images/`.
+- The folder name is the locale as configured (`es`, `pt_BR`), and only a configured translation locale is ever read.
+  A file or folder that is a symbolic link leaving `images/` is ignored, as for the shared images.
+- Served by `nowo_manual_image_locale` (`/images/{locale}/{file}`, `/{locale}/manual/images/es/x.webp` with the usual
+  prefix): a reader gets it only when a chapter of that locale they may open shows it.
+- A phone companion is looked up in the folder of the picked image first, then in `images/`.
+- Adding or removing `images/<locale>/` changes the cached rendering key; replacing a file inside it does not (clear
+  the pool when you deploy new screenshots).
+
 ## source_locale
 
 Language of the root files (default `en`). A request in this locale always reads the root files.

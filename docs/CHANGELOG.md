@@ -70,6 +70,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- 1.17: localized manual images. A chapter shown in a translation locale `L` uses `images/L/x.webp` for its `images/x.webp`
+  (the Markdown does not change: translated chapters keep `../images/x.webp`) when that file exists inside `images/`;
+  otherwise it keeps the shared English `images/x.webp`. New route `nowo_manual_image_locale`
+  (`/images/{locale}/{file}`, next to `nowo_manual_image`): the locale must be a configured translation locale, a reader
+  only gets images shown by a chapter of that locale they may open, and a link out of `images/` is refused. A phone
+  companion (`x.phone.webp`) is looked up in the folder of the picked image first, then in `images/`. The rendered-chapter
+  cache key includes the mtime of `images/<locale>/`. No new configuration key: the folder is the convention
+  ([CONFIGURATION](CONFIGURATION.md#localized-images)).
+
 ### Changed
 
 - Dependency updates (2026-12) and the code/test fixes the new tool versions require; no runtime change.
