@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\ManualKitBundle\Tests\Integration;
 
 use Nowo\ManualKitBundle\Catalog\ManualCatalog;
+use Nowo\ManualKitBundle\Render\DeviceViews;
 use Nowo\ManualKitBundle\Render\ManualRenderer;
 use Nowo\ManualKitBundle\Tests\Support\TestKernel;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -143,6 +144,119 @@ final class ManualRendererTest extends KernelTestCase
 
             $home = $catalog->find('README') ?? self::fail('home');
             self::assertSame('<p>See <a href="/en/manual/01-member#usage">member</a>.</p>', trim($renderer->render($home, false)->html), 'no DOM pass without images or anchors');
+        } finally {
+            new Filesystem()->remove($directory);
+        }
+    }
+
+    public function testATranslatedChapterShowsTheLocalizedImageAndFallsBackToTheEnglishOne(): void
+    {
+        $directory = sys_get_temp_dir() . '/manual-locale-images-' . bin2hex(random_bytes(4));
+        mkdir($directory . '/images/es', recursive: true);
+        mkdir($directory . '/es');
+        try {
+            file_put_contents($directory . '/manifest.yaml', "chapters:\n  - { slug: README }\n  - { slug: 01-a }\n");
+            file_put_contents($directory . '/README.md', "# Home\n");
+            file_put_contents($directory . '/01-a.md', "# A\n\n![A](images/a.webp) ![B](images/b.webp)\n");
+            file_put_contents($directory . '/es/01-a.md', "# A\n\n![A](../images/a.webp) ![B](../images/b.webp)\n");
+            foreach (['a.webp', 'b.webp', 'es/a.webp'] as $file) {
+                file_put_contents($directory . '/images/' . $file, 'x');
+            }
+            $catalog  = new ManualCatalog($directory, 'en', ['en', 'es']);
+            $renderer = new ManualRenderer($catalog, $this->urls(), new ArrayAdapter());
+
+            $source = new Crawler('<div>' . $renderer->render($catalog->find('01-a', 'en') ?? self::fail('source'), false)->html . '</div>');
+            self::assertSame(['/en/manual/images/a.webp', '/en/manual/images/b.webp'], $source->filter('img')->each(static fn (Crawler $img): string => (string) $img->attr('src')), 'the source locale keeps the shared images');
+
+            $spanish = new Crawler('<div>' . $renderer->render($catalog->find('01-a', 'es') ?? self::fail('translation'), false)->html . '</div>');
+            self::assertSame(['/en/manual/images/es/a.webp', '/en/manual/images/b.webp'], $spanish->filter('img')->each(static fn (Crawler $img): string => (string) $img->attr('src')), 'a.webp is localized, b.webp falls back');
+            self::assertSame('/en/manual/images/es/a.webp', $spanish->filter('a.manual-zoom')->first()->attr('href'));
+        } finally {
+            new Filesystem()->remove($directory);
+        }
+    }
+
+    public function testAnUntranslatedChapterAndASymlinkedLocalizedImageKeepTheEnglishImage(): void
+    {
+        $directory = sys_get_temp_dir() . '/manual-locale-links-' . bin2hex(random_bytes(4));
+        $outside   = sys_get_temp_dir() . '/manual-locale-outside-' . bin2hex(random_bytes(4));
+        mkdir($directory . '/images/es', recursive: true);
+        mkdir($directory . '/es');
+        file_put_contents($outside, 'outside');
+        try {
+            file_put_contents($directory . '/manifest.yaml', "chapters:\n  - { slug: README }\n  - { slug: 01-a }\n  - { slug: 02-b }\n");
+            file_put_contents($directory . '/README.md', "# Home\n");
+            file_put_contents($directory . '/01-a.md', "# A\n\n![A](images/a.webp)\n");
+            file_put_contents($directory . '/02-b.md', "# B\n\n![A](images/a.webp)\n");
+            file_put_contents($directory . '/es/01-a.md', "# A\n\n![A](../images/a.webp)\n");
+            file_put_contents($directory . '/images/a.webp', 'x');
+            symlink($outside, $directory . '/images/es/a.webp');
+            $catalog  = new ManualCatalog($directory, 'en', ['en', 'es']);
+            $renderer = new ManualRenderer($catalog, $this->urls(), new ArrayAdapter());
+
+            $linked = $renderer->render($catalog->find('01-a', 'es') ?? self::fail('translation'), false)->html;
+            self::assertStringContainsString('src="/en/manual/images/a.webp"', $linked, 'a link out of images/ is never picked');
+            self::assertStringNotContainsString('images/es/', $linked);
+
+            unlink($directory . '/images/es/a.webp');
+            file_put_contents($directory . '/images/es/a.webp', 'x');
+            $missing = $renderer->render($catalog->find('02-b', 'es') ?? self::fail('fallback chapter'), false)->html;
+            self::assertStringContainsString('src="/en/manual/images/a.webp"', $missing, 'a chapter served from the source text keeps the English image');
+        } finally {
+            new Filesystem()->remove([$directory, $outside]);
+        }
+    }
+
+    public function testThePhoneCompanionIsLookedUpInTheFolderOfThePickedImageThenInTheEnglishOne(): void
+    {
+        $directory = sys_get_temp_dir() . '/manual-locale-phone-' . bin2hex(random_bytes(4));
+        mkdir($directory . '/images/es', recursive: true);
+        mkdir($directory . '/es');
+        try {
+            file_put_contents($directory . '/manifest.yaml', "chapters:\n  - { slug: README }\n  - { slug: 01-a }\n");
+            file_put_contents($directory . '/README.md', "# Home\n");
+            file_put_contents($directory . '/01-a.md', "# A\n\n![C](images/c.webp)\n\n![D](images/d.webp)\n");
+            file_put_contents($directory . '/es/01-a.md', "# A\n\n![C](../images/c.webp)\n\n![D](../images/d.webp)\n");
+            foreach (['c.webp', 'c.phone.webp', 'd.webp', 'd.phone.webp', 'es/c.webp', 'es/d.webp', 'es/d.phone.webp'] as $file) {
+                file_put_contents($directory . '/images/' . $file, 'x');
+            }
+            $catalog  = new ManualCatalog($directory, 'en', ['en', 'es']);
+            $renderer = new ManualRenderer($catalog, $this->urls(), new ArrayAdapter(), '', new DeviceViews(true));
+
+            $spanish = new Crawler('<div>' . $renderer->render($catalog->find('01-a', 'es') ?? self::fail('translation'), false)->html . '</div>');
+            self::assertSame([
+                '/en/manual/images/es/c.webp',
+                '/en/manual/images/c.phone.webp',
+                '/en/manual/images/es/d.webp',
+                '/en/manual/images/es/d.phone.webp',
+            ], $spanish->filter('img')->each(static fn (Crawler $img): string => (string) $img->attr('src')), 'the localized folder first, then the English one');
+
+            $english = new Crawler('<div>' . $renderer->render($catalog->find('01-a', 'en') ?? self::fail('source'), false)->html . '</div>');
+            self::assertSame(['/en/manual/images/c.webp', '/en/manual/images/c.phone.webp', '/en/manual/images/d.webp', '/en/manual/images/d.phone.webp'], $english->filter('img')->each(static fn (Crawler $img): string => (string) $img->attr('src')));
+        } finally {
+            new Filesystem()->remove($directory);
+        }
+    }
+
+    public function testTheCacheKeyFollowsTheLocalizedImagesFolder(): void
+    {
+        $directory = sys_get_temp_dir() . '/manual-locale-cache-' . bin2hex(random_bytes(4));
+        mkdir($directory . '/images', recursive: true);
+        mkdir($directory . '/es');
+        try {
+            file_put_contents($directory . '/manifest.yaml', "chapters:\n  - { slug: README }\n  - { slug: 01-a }\n");
+            file_put_contents($directory . '/README.md', "# Home\n");
+            file_put_contents($directory . '/01-a.md', "# A\n\n![A](images/a.webp)\n");
+            file_put_contents($directory . '/es/01-a.md', "# A\n\n![A](../images/a.webp)\n");
+            file_put_contents($directory . '/images/a.webp', 'x');
+            $catalog  = new ManualCatalog($directory, 'en', ['en', 'es']);
+            $renderer = new ManualRenderer($catalog, $this->urls(), new ArrayAdapter());
+            $chapter  = $catalog->find('01-a', 'es') ?? self::fail('translation');
+
+            self::assertStringContainsString('src="/en/manual/images/a.webp"', $renderer->render($chapter, false)->html);
+            mkdir($directory . '/images/es');
+            file_put_contents($directory . '/images/es/a.webp', 'x');
+            self::assertStringContainsString('src="/en/manual/images/es/a.webp"', $renderer->render($chapter, false)->html, 'a new images/es/ folder renders the chapter again');
         } finally {
             new Filesystem()->remove($directory);
         }

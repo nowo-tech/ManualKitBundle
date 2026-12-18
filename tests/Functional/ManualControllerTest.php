@@ -151,6 +151,80 @@ final class ManualControllerTest extends WebTestCase
         }
     }
 
+    public function testALocalizedImageIsServedOnlyWhenAChapterOfThatLocaleShowsIt(): void
+    {
+        $directory = $this->localizedManual();
+        $outside   = sys_get_temp_dir() . '/manual-locale-outside-' . bin2hex(random_bytes(4));
+        mkdir($outside);
+        file_put_contents($outside . '/secret.webp', 'secret');
+        symlink($outside . '/secret.webp', $directory . '/images/es/out.webp');
+        symlink($directory . '/images/a.webp', $directory . '/images/es/alias.webp');
+        try {
+            $client = self::createClient(['manual' => ['directory' => $directory]], ['PHP_AUTH_USER' => 'alice', 'PHP_AUTH_PW' => 'x']);
+
+            $client->request('GET', '/en/manual/images/es/a.webp');
+            self::assertResponseIsSuccessful('a member: the Spanish chapter shows it');
+            self::assertResponseHeaderSame('X-Content-Type-Options', 'nosniff');
+            $client->request('GET', '/en/manual/images/a.webp');
+            self::assertResponseIsSuccessful('the English image keeps its flat route');
+            $client->request('GET', '/en/manual/images/es/b.webp');
+            self::assertResponseStatusCodeSame(404, 'no localized copy of b.webp');
+            $client->request('GET', '/en/manual/images/fr/a.webp');
+            self::assertResponseStatusCodeSame(404, 'a locale that is not configured');
+            $client->request('GET', '/en/manual/images/en/a.webp');
+            self::assertResponseStatusCodeSame(404, 'the source locale has no folder');
+            $client->request('GET', '/en/manual/images/es/orphan.webp');
+            self::assertResponseStatusCodeSame(404, 'no chapter of that locale shows it');
+            $client->request('GET', '/en/manual/images/es/admin.webp');
+            self::assertResponseStatusCodeSame(404, 'only the admin chapter shows it');
+            $client->request('GET', '/en/manual/images/es/out.webp');
+            self::assertResponseStatusCodeSame(404);
+
+            foreach (['/en/manual/images/es/..%2Fa.webp', '/en/manual/images/%2e%2e/a.webp', '/en/manual/images/es/%2e%2e%2fa.webp', '/en/manual/images/es/..%5Ca.webp', '/en/manual/images/es%5C..%5Ca.webp', '/en/manual/images/..%5Ces/a.webp', '/en/manual/images/es//etc/passwd.webp', '/en/manual/images/es/' . rawurlencode($directory . '/images/a.webp'), '/en/manual/images/es/.hidden.webp'] as $path) {
+                $client->request('GET', $path);
+                self::assertTrue($client->getResponse()->getStatusCode() >= 400, $path . ' is refused');
+                self::assertNotSame(200, $client->getResponse()->getStatusCode(), $path);
+            }
+
+            $client->setServerParameter('PHP_AUTH_USER', 'admin');
+            $client->request('GET', '/en/manual/images/es/admin.webp');
+            self::assertResponseIsSuccessful('an administrator reads every chapter');
+            $client->request('GET', '/en/manual/images/es/out.webp');
+            self::assertResponseStatusCodeSame(404, 'a symbolic link out of images/');
+            $client->request('GET', '/en/manual/images/es/alias.webp');
+            self::assertResponseIsSuccessful('a link to a file inside images/');
+            $client->request('GET', '/en/manual/images/fr/a.webp');
+            self::assertResponseStatusCodeSame(404, 'not even an administrator reads an unconfigured locale');
+        } finally {
+            new Filesystem()->remove([$directory, $outside]);
+        }
+    }
+
+    public function testALocaleFolderSymlinkedOutOfTheImagesDirectoryIsNotServed(): void
+    {
+        $directory = sys_get_temp_dir() . '/manual-locale-folder-' . bin2hex(random_bytes(4));
+        $outside   = sys_get_temp_dir() . '/manual-locale-folder-outside-' . bin2hex(random_bytes(4));
+        mkdir($directory . '/images', 0o777, true);
+        mkdir($directory . '/es');
+        mkdir($outside);
+        file_put_contents($directory . '/manifest.yaml', "chapters:\n  - { slug: README }\n");
+        file_put_contents($directory . '/README.md', "# Home\n\n![A](images/a.webp)\n");
+        file_put_contents($directory . '/es/README.md', "# Inicio\n\n![A](../images/a.webp)\n");
+        file_put_contents($directory . '/images/a.webp', 'english');
+        file_put_contents($outside . '/a.webp', 'outside');
+        symlink($outside, $directory . '/images/es');
+        try {
+            $client = self::createClient(['manual' => ['directory' => $directory]], ['PHP_AUTH_USER' => 'admin', 'PHP_AUTH_PW' => 'x']);
+            $client->request('GET', '/en/manual/images/es/a.webp');
+            self::assertResponseStatusCodeSame(404);
+            $crawler = $client->request('GET', '/es/manual');
+            self::assertResponseIsSuccessful();
+            self::assertSame('/es/manual/images/a.webp', $crawler->filter('img')->attr('src'), 'the page keeps the English image');
+        } finally {
+            new Filesystem()->remove([$directory, $outside]);
+        }
+    }
+
     public function testAnAdminOnlyHomeIsHiddenFromMembers(): void
     {
         $directory = sys_get_temp_dir() . '/manual-admin-home-' . bin2hex(random_bytes(4));
@@ -182,6 +256,29 @@ final class ManualControllerTest extends WebTestCase
 
         self::assertResponseIsSuccessful();
         self::assertSelectorCount(1, 'script[src="/bundles/nowomanualkit/js/manual-lightbox.js"][defer]');
+    }
+
+    /**
+     * A manual with a Spanish translation of one chapter, localized (and English) screenshots and an admin chapter.
+     */
+    private function localizedManual(): string
+    {
+        $directory = sys_get_temp_dir() . '/manual-locale-serve-' . bin2hex(random_bytes(4));
+        mkdir($directory . '/images/es', 0o777, true);
+        mkdir($directory . '/images/fr');
+        mkdir($directory . '/images/en');
+        mkdir($directory . '/es');
+        file_put_contents($directory . '/manifest.yaml', "chapters:\n  - { slug: README }\n  - { slug: 01-a }\n  - { slug: 02-admin, audience: admin }\n");
+        file_put_contents($directory . '/README.md', "# Home\n");
+        file_put_contents($directory . '/01-a.md', "# A\n\n![A](images/a.webp) ![B](images/b.webp)\n");
+        file_put_contents($directory . '/es/01-a.md', "# A\n\n![A](../images/a.webp) ![B](../images/b.webp)\n");
+        file_put_contents($directory . '/02-admin.md', "# Admin\n\n![Admin](images/admin.webp)\n");
+        file_put_contents($directory . '/es/02-admin.md', "# Admin\n\n![Admin](../images/admin.webp)\n");
+        foreach (['a.webp', 'b.webp', 'admin.webp', 'es/a.webp', 'es/admin.webp', 'es/orphan.webp', 'fr/a.webp', 'en/a.webp'] as $file) {
+            file_put_contents($directory . '/images/' . $file, 'x');
+        }
+
+        return $directory;
     }
 
     private function signedIn(string $user): KernelBrowser

@@ -5,6 +5,7 @@ This guide lists the changes integrators must apply when upgrading between versi
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.17.0](#to-1170)
 - [To 1.16.0](#to-1160)
 - [To 1.15.0](#to-1150)
 - [To 1.14.1](#to-1141)
@@ -29,6 +30,19 @@ This guide lists the changes integrators must apply when upgrading between versi
   - [From an application-local manual](#from-an-application-local-manual)
 
 ## Unreleased
+
+## To 1.17.0
+
+From **1.16.x**:
+
+```bash
+composer update nowo-tech/manual-kit-bundle
+```
+
+Nothing is required. Without an `images/<locale>/` folder every chapter renders and serves its images as before. To
+localize screenshots, put the translated copy of `images/x.webp` at `images/<locale>/x.webp`
+([CONFIGURATION](CONFIGURATION.md#localized-images)); the new route `nowo_manual_image_locale` ships with the existing
+route import, so no routing change is needed.
 
 ## To 1.16.0
 

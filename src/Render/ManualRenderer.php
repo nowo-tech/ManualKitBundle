@@ -80,6 +80,9 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
     /** The image route of the default root (1.13: {@see ManualRoot::routeName()} names it in other roots). */
     public const string IMAGE_ROUTE = 'nowo_manual_image';
 
+    /** 1.17: the route of a localized image, `images/{locale}/{file}` ({@see ManualRoot::routeName()} names it in other roots). */
+    public const string IMAGE_LOCALE_ROUTE = 'nowo_manual_image_locale';
+
     /** Bumped when the rendered markup or the cached object changes, so cached chapters are rebuilt. */
     private const string VERSION = '3';
 
@@ -124,8 +127,11 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
         $manifest = $this->catalog->directory() . '/' . ManualCatalog::MANIFEST;
         $images   = $this->catalog->directory() . '/images';
         // filemtime() has whole-second precision: a change in the same second as the last render would not move the key.
-        $recent = $this->devices->enabled && is_dir($images) && filemtime($images) >= time() - 1;
-        $key    = 'nowo_manual.' . hash('xxh128', implode('|', [
+        // 1.17: `images/<locale>/` holds the localized screenshots of a translated chapter; its mtime moves the key like `images/`'s.
+        $localized = $this->localeDirectory($chapter->locale);
+        $recent    = ($this->devices->enabled && is_dir($images) && filemtime($images) >= time() - 1)
+            || ($localized !== null && is_dir($localized) && filemtime($localized) >= time() - 1);
+        $key = 'nowo_manual.' . hash('xxh128', implode('|', [
             self::VERSION,
             $chapter->slug,
             $chapter->locale,
@@ -136,6 +142,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
             (string) filesize($chapter->path),
             is_file($manifest) ? (string) filemtime($manifest) : 'no-manifest',
             $this->urls->getContext()->getBaseUrl(),
+            $localized === null ? 'no-locale-images' : (is_dir($localized) ? 'locale-images' . filemtime($localized) : 'no-locale-images'),
             $this->devices->enabled ? 'devices' . $this->devices->imageSuffix . '|' . (is_dir($images) ? (string) filemtime($images) : 'no-images') : 'no-devices',
         ]));
 
@@ -233,7 +240,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
         $environment->addExtension(new GithubFlavoredMarkdownExtension());
         $environment->addExtension(new HeadingPermalinkExtension());
         $environment->addExtension(new AttributesExtension());
-        /** @var ArrayObject<string, string> $images 1.12: the `src` of each manual image → its file */
+        /** @var ArrayObject<string, array{0: string|null, 1: string}> $images 1.12: the `src` of each manual image → its file */
         $images = new ArrayObject();
         $environment->addEventListener(DocumentParsedEvent::class, function (DocumentParsedEvent $event) use ($visible, $chapter, $chapters, $files, $images, $root): void {
             $this->rewrite($event, new LinkContext($visible, $chapters, $files, $chapter, $root), $images);
@@ -253,14 +260,14 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
     }
 
     /**
-     * @param ArrayObject<string, string> $images
+     * @param ArrayObject<string, array{0: string|null, 1: string}> $images
      */
     private function rewrite(DocumentParsedEvent $event, LinkContext $context, ArrayObject $images): void
     {
         // Collected first: unlinking detaches nodes, which would break a live walk.
         foreach (iterator_to_array($event->getDocument()->iterator(), false) as $node) {
             if ($node instanceof Image) {
-                $this->image($node, $images, $context->root);
+                $this->image($node, $images, $context->root, $context->chapter);
 
                 continue;
             }
@@ -271,16 +278,18 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
     }
 
     /**
-     * @param ArrayObject<string, string> $images
+     * @param ArrayObject<string, array{0: string|null, 1: string}> $images
      */
-    private function image(Image $node, ArrayObject $images, ManualRoot $root): void
+    private function image(Image $node, ArrayObject $images, ManualRoot $root, ManualChapter $chapter): void
     {
         $file = $this->imageFile($node->getUrl());
         if ($file !== null) {
-            $src = $this->urls->generate($root->routeName(self::IMAGE_ROUTE), ['file' => $file]);
+            // 1.17: a translated chapter shows `images/<locale>/x.webp` when it exists, else the shared `images/x.webp`.
+            $locale = $this->localizedFolder($chapter->locale, $file);
+            $src    = $this->imageUrl($root, $locale, $file);
             $node->setUrl($src);
-            $images[$src] = $file;
-            $size         = $this->imageSize($file);
+            $images[$src] = [$locale, $file];
+            $size         = $this->imageSize($file, $locale);
             if (is_array($size)) {
                 $node->data->set('attributes/width', (string) $size[0]);
                 $node->data->set('attributes/height', (string) $size[1]);
@@ -377,9 +386,9 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
      *
      * @return array{0: int, 1: int}|false
      */
-    private function imageSize(string $file): array|false
+    private function imageSize(string $file, ?string $locale = null): array|false
     {
-        $size = str_ends_with(strtolower($file), '.svg') ? false : @getimagesize($this->catalog->directory() . '/images/' . $file);
+        $size = str_ends_with(strtolower($file), '.svg') ? false : @getimagesize($this->catalog->directory() . '/images/' . ($locale === null ? '' : $locale . '/') . $file);
 
         return is_array($size) ? [$size[0], $size[1]] : false;
     }
@@ -388,7 +397,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
      * DOM pass on the sanitised HTML: stable heading anchors, (1.12) device wrappers and phone companions, then
      * figures for paragraphs made only of images.
      *
-     * @param ArrayObject<string, string> $images
+     * @param ArrayObject<string, array{0: string|null, 1: string}> $images
      *
      * @return array{0: string, 1: array<string, string>|null, 2: bool} the HTML; with device views on, the device of
      *                                                                  each heading id inside a device block; whether
@@ -435,19 +444,19 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
      * 1.12: a manual image with a phone companion (`x.phone.webp` next to `x.webp`): in a phone block the companion
      * replaces it; in shared content the image is the desktop view and a twin with the companion the phone one.
      *
-     * @param ArrayObject<string, string> $images
+     * @param ArrayObject<string, array{0: string|null, 1: string}> $images
      */
     private function companions(Element $body, ArrayObject $images, ManualRoot $root): void
     {
         foreach (iterator_to_array($body->querySelectorAll('img')) as $image) {
-            $file   = $images[(string) $image->getAttribute('src')] ?? null;
-            $device = $image->closest('[' . DeviceBlocks::ATTRIBUTE . ']')?->getAttribute(DeviceBlocks::ATTRIBUTE);
-            $phone  = $file === null || $device === DeviceViews::DESKTOP ? null : $this->companionFile($file);
+            [$locale, $file] = $images[(string) $image->getAttribute('src')] ?? [null, null];
+            $device          = $image->closest('[' . DeviceBlocks::ATTRIBUTE . ']')?->getAttribute(DeviceBlocks::ATTRIBUTE);
+            $phone           = $file === null || $device === DeviceViews::DESKTOP ? null : $this->companionFile($file, $locale);
             if ($phone === null) {
                 continue;
             }
             if ($device === DeviceViews::PHONE) {
-                $this->useImage($image, $phone, $root);
+                $this->useImage($image, $phone[1], $root, $phone[0]);
 
                 continue;
             }
@@ -455,7 +464,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
             if (!$twin instanceof Element) {
                 continue; // @codeCoverageIgnore
             }
-            $this->useImage($twin, $phone, $root);
+            $this->useImage($twin, $phone[1], $root, $phone[0]);
             $twin->setAttribute(self::COMPANION, '');
             DeviceBlocks::markElement($image, DeviceViews::DESKTOP);
             DeviceBlocks::markElement($twin, DeviceViews::PHONE);
@@ -466,11 +475,11 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
     /**
      * Points an image at another file of the images directory, with that file's size and orientation.
      */
-    private function useImage(Element $image, string $file, ManualRoot $root): void
+    private function useImage(Element $image, string $file, ManualRoot $root, ?string $locale = null): void
     {
-        $image->setAttribute('src', $this->urls->generate($root->routeName(self::IMAGE_ROUTE), ['file' => $file]));
+        $image->setAttribute('src', $this->imageUrl($root, $locale, $file));
         $classes = array_filter(explode(' ', (string) $image->getAttribute('class')), static fn (string $class): bool => $class !== '' && $class !== self::PORTRAIT);
-        $size    = $this->imageSize($file);
+        $size    = $this->imageSize($file, $locale);
         if (is_array($size)) {
             $image->setAttribute('width', (string) $size[0]);
             $image->setAttribute('height', (string) $size[1]);
@@ -490,18 +499,59 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
 
     /**
      * 1.12: the phone companion of a manual image when that file exists inside the manual's images directory (never
-     * through a symbolic link out of it), else null.
+     * through a symbolic link out of it), else null. 1.17: looked up in the folder of the picked image first
+     * (`images/<locale>/`), then in `images/`, so the pair never mixes locales (a localized image whose companion is
+     * only in `images/` shows that English companion, as before the image was localized).
+     *
+     * @return array{0: string|null, 1: string}|null the locale folder (null: `images/`) and the file name
      */
-    private function companionFile(string $file): ?string
+    private function companionFile(string $file, ?string $locale = null): ?array
     {
         $name = $this->devices->companion($file);
         if ($name === null || preg_match(self::IMAGE_FILE, $name) !== 1) {
             return null;
         }
-        $directory = realpath($this->catalog->directory() . '/images');
-        $path      = $directory === false ? false : realpath($directory . '/' . $name);
+        if ($locale !== null && $this->confined($locale . '/' . $name) !== null) {
+            return [$locale, $name];
+        }
 
-        return $path !== false && is_file($path) && str_starts_with($path, $directory . '/') ? $name : null;
+        return $this->confined($name) !== null ? [null, $name] : null;
+    }
+
+    /**
+     * 1.17: the locale folder (`images/<locale>/`) whose copy of `$file` a chapter written in `$locale` shows, or null:
+     * the chapter is not a translation, or the copy is missing or leaves `images/` (a symbolic link out of it).
+     */
+    private function localizedFolder(string $locale, string $file): ?string
+    {
+        return $this->localeDirectory($locale) !== null && $this->confined($locale . '/' . $file) !== null ? $locale : null;
+    }
+
+    /**
+     * 1.17: the `images/<locale>/` path of a translated locale, null for the source locale and the unknown ones (the
+     * allow-list: a configured locale other than the source one).
+     */
+    private function localeDirectory(string $locale): ?string
+    {
+        return $this->catalog->translates($locale) ? $this->catalog->directory() . '/images/' . $locale : null;
+    }
+
+    /**
+     * The real path of `$relative` (`x.webp` or `es/x.webp`) when it is a file inside the manual's images directory.
+     */
+    private function confined(string $relative): ?string
+    {
+        $directory = realpath($this->catalog->directory() . '/images');
+        $path      = $directory === false ? false : realpath($directory . '/' . $relative);
+
+        return $path !== false && is_file($path) && str_starts_with($path, $directory . '/') ? $path : null;
+    }
+
+    private function imageUrl(ManualRoot $root, ?string $locale, string $file): string
+    {
+        return $locale === null
+            ? $this->urls->generate($root->routeName(self::IMAGE_ROUTE), ['file' => $file])
+            : $this->urls->generate($root->routeName(self::IMAGE_LOCALE_ROUTE), ['locale' => $locale, 'file' => $file]);
     }
 
     /**
