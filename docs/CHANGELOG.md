@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[1.18.0] - 2026-12-19](#1180---2026-12-19)
   - [Added](#added)
   - [Changed](#changed)
   - [Documentation](#documentation)
@@ -75,6 +76,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - [Added](#added-16)
 
 ## [Unreleased]
+
+## [1.18.0] - 2026-12-19
 
 ### Added
 
