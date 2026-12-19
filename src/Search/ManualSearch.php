@@ -17,21 +17,20 @@ use Nowo\ManualKitBundle\Render\ManualRendererInterface;
 use Nowo\ManualKitBundle\Render\ReaderRendering;
 use Nowo\ManualKitBundle\Routing\ManualRoutes;
 use Nowo\ManualKitBundle\Security\ManualAccessInterface;
-use Nowo\ManualKitBundle\Security\ReadableChapters;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
-use function array_filter;
 use function array_slice;
-use function array_values;
 use function count;
 use function trim;
 
 /**
  * The manual search (1.15; the matching of {@see ManualSearchProvider} since 1.6): the chapters and their h2–h4
  * sections whose title or tags match ({@see ManualSearchText}) one of the query texts, among those the reader of the
- * request may open, in the request locale. Chapter titles first, then sections in manual order. Nested chapters are
+ * request may open, in the request locale. Chapter titles first, then sections in manual order. 1.18: then the same for
+ * each locale of `search.fallback_locales` ({@see ManualSearchChapters}), one hit per chapter and section (the request
+ * locale's first), each carrying the language of its text. Nested chapters are
  * titled with their parents ("Parent › Child"); a hit in a device view links to `?device=<view>#<section>`.
  *
  * Usable without SearchKit, for the manual's own search box: search() adds the alternatives of the optional
@@ -63,6 +62,7 @@ final readonly class ManualSearch
         private ?ManualReaderResolverInterface $readers = null,
         private ManualRootResolver $roots = new ManualRootResolver(),
         private ?ManualSynonymsInterface $synonyms = null,
+        private ?ManualSearchChapters $chapters = null,
     ) {
     }
 
@@ -105,29 +105,54 @@ final readonly class ManualSearch
         }
         $locale = $request?->getLocale();
 
-        $chapters = [];
-        $sections = [];
-        // 1.13: the chapters of the root the reader may see by audience; 1.9: then the host's per-chapter rule.
-        $visible = array_values(array_filter($this->catalog->all($locale), fn (ManualChapter $chapter): bool => $this->audiences->canSee($chapter, $reader)));
-        foreach (ReadableChapters::filter($visible, $visible, $this->access) as $chapter) {
-            $url = ManualRoutes::generate($this->urls, $chapter, [], $root);
+        // 1.18: per rank (0 = the request locale, then each of search.fallback_locales), chapter titles then sections.
+        /** @var array<int, array{0: list<ManualSearchHit>, 1: list<ManualSearchHit>}> $ranks */
+        $ranks = [];
+        /** @var array<string, int> $seen the rank of each URL (chapter, chapter#section) already found */
+        $seen = [];
+        // 1.13 / 1.9: the chapters of the root the reader may open (audience, then the host rule), per locale (1.18).
+        foreach (($this->chapters ?? new ManualSearchChapters($this->catalog, $this->access, $this->audiences))->readable($reader, $locale) as $entry) {
+            $chapter = $entry->chapter;
+            $url     = ManualRoutes::generate($this->urls, $chapter, [], $root);
             // 1.6: a nested chapter reads "Parent › Child" (its own title and tags are what match).
             $title = $chapter->trailTitle();
-            if (ManualSearchText::matchesWords($words, $chapter->title, $chapter->tags)) {
-                $chapters[] = new ManualSearchHit($title, $url, $this->groupLabel($chapter), 'tabler:book', false);
+            $ranks[$entry->rank] ??= [[], []];
+            if (ManualSearchText::matchesWords($words, $chapter->title, $chapter->tags) && $this->unseen($seen, $url, $entry->rank)) {
+                $ranks[$entry->rank][0][] = new ManualSearchHit($title, $url, $this->groupLabel($chapter), 'tabler:book', false, $chapter->locale, $entry->fallback);
             }
             $rendered = ReaderRendering::render($this->renderer, $chapter, $reader);
-            foreach ($rendered->toc as $entry) {
-                if (ManualSearchText::matchesWords($words, $entry['text'], $entry['tags'])) {
+            foreach ($rendered->toc as $item) {
+                if (ManualSearchText::matchesWords($words, $item['text'], $item['tags'])) {
                     // 1.12: a section of one view (desktop / phone) opens that view.
-                    $target     = isset($entry['device']) && DeviceViews::isDevice($entry['device']) ? ManualRoutes::generate($this->urls, $chapter, [DeviceViews::QUERY => $entry['device']], $root) : $url;
-                    $sections[] = new ManualSearchHit($entry['text'], $target . '#' . $entry['id'], $title, 'tabler:section', true);
+                    $target = (isset($item['device']) && DeviceViews::isDevice($item['device']) ? ManualRoutes::generate($this->urls, $chapter, [DeviceViews::QUERY => $item['device']], $root) : $url) . '#' . $item['id'];
+                    if ($this->unseen($seen, $target, $entry->rank)) {
+                        $ranks[$entry->rank][1][] = new ManualSearchHit($item['text'], $target, $title, 'tabler:section', true, $chapter->locale, $entry->fallback);
+                    }
                 }
             }
         }
-        $hits = array_slice([...$chapters, ...$sections], 0, $limit);
+        $all = [];
+        foreach ($ranks as [$chapters, $sections]) {
+            $all = [...$all, ...$chapters, ...$sections];
+        }
 
-        return $hits === [] ? null : new ManualSearchResult($hits, count($chapters) + count($sections));
+        return $all === [] ? null : new ManualSearchResult(array_slice($all, 0, $limit), count($all));
+    }
+
+    /**
+     * 1.18: whether a URL was not found in a better rank — one hit per chapter and per section, the request locale's
+     * first. Hits of the same rank are never merged (the 1.17 list, unchanged without fallback locales).
+     *
+     * @param array<string, int> $seen
+     */
+    private function unseen(array &$seen, string $url, int $rank): bool
+    {
+        if (isset($seen[$url]) && $seen[$url] < $rank) {
+            return false;
+        }
+        $seen[$url] ??= $rank;
+
+        return true;
     }
 
     private function groupLabel(ManualChapter $chapter): string

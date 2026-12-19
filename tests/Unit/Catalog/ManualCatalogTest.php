@@ -105,6 +105,29 @@ final class ManualCatalogTest extends TestCase
         self::assertSame($this->directory . '/01-a.md', $catalog->sourcePath('01-a'));
     }
 
+    /** 1.18: several locales from one manifest read, each list as all() returns it. */
+    public function testAllInReturnsEachLocaleAsAllDoes(): void
+    {
+        $this->write([
+            "chapters:\n  - { slug: README }\n  - { slug: 01-a }\n  - { slug: 02-b }\n  - { slug: 03-c, parent: 02-b }\n",
+            'README' => "# Home\n",
+            '01-a'   => "# First\n",
+            '02-b'   => "# Second\n",
+            '03-c'   => "# Third\n",
+        ]);
+        file_put_contents($this->directory . '/es/02-b.md', "<!-- translation-of: 000000000000 -->\n# Segundo\n");
+        $catalog = new ManualCatalog($this->directory, 'en', ['en', 'es']);
+
+        self::assertEquals([$catalog->all('es'), $catalog->all(null), $catalog->all('en')], $catalog->allIn(['es', null, 'en']));
+        [$es, $en] = $catalog->allIn(['es', 'en']);
+        self::assertSame(['Segundo', 'es', 'Second', 'en'], [$es[2]->title, $es[2]->locale, $en[2]->title, $en[2]->locale]);
+        self::assertSame([['Segundo'], ['Second']], [$es[3]->ancestorTitles, $en[3]->ancestorTitles]);
+        self::assertSame([], $catalog->allIn([]));
+
+        new Filesystem()->remove($this->directory . '/' . ManualCatalog::MANIFEST);
+        self::assertSame([[], []], $catalog->allIn(['es', 'en']), 'no manifest: an empty list per locale');
+    }
+
     public function testAnEmptyManifestHasNoChapters(): void
     {
         $this->write(["# nothing\n"]);

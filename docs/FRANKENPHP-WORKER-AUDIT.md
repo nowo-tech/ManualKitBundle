@@ -30,7 +30,7 @@ A bundle that is safe under **B** is safe under **A** and under classic mode / P
 
 | Area | Status | Notes |
 |------|--------|-------|
-| Mutable state in shared services | ✅ | `ManualCatalog`, `ManualRenderer`, `ManualAccess`, `ManualController`, `TranslationAudit`, `ManualSearchProvider` and both commands are `final readonly`; `ManualLinkExtension` holds only readonly injected collaborators and configuration. The CommonMark environment and the sanitiser are built per render, never kept. |
+| Mutable state in shared services | ✅ | `ManualCatalog`, `ManualRenderer`, `ManualAccess`, `ManualController`, `TranslationAudit`, `ManualSearchProvider`, `ManualSearch`, `ManualSearchChapters` (1.18) and both commands are `final readonly`; `ManualLinkExtension` holds only readonly injected collaborators and configuration. The CommonMark environment and the sanitiser are built per render, never kept. |
 | Caches | ✅ | Rendered chapters in the configured pool (`cache`, default `cache.app`), keyed by chapter, locale, translation state, audience, file mtime / size, manifest mtime and base URL — a file change is picked up without a worker restart. The manifest is re-read on each call (no in-memory copy). |
 | Static properties / `static` locals | ✅ | None |
 | Request / user / locale captured in services | ✅ | The controller and the search provider read the request locale and the authorisation checker per call; no service stores them. |
@@ -43,7 +43,7 @@ A bundle that is safe under **B** is safe under **A** and under classic mode / P
 
 | Service | State | Reset mechanism |
 |---------|-------|-----------------|
-| `ManualCatalog`, `ManualRenderer`, `ManualAccess`, `TranslationAudit`, `ManualSearchProvider` | `final readonly`; injected collaborators and configuration only; the manifest is re-read per call | none needed |
+| `ManualCatalog`, `ManualRenderer`, `ManualAccess`, `TranslationAudit`, `ManualSearchProvider`, `ManualSearchChapters` (1.18: the reader and locale are arguments; the seen-URL map is local to one search) | `final readonly`; injected collaborators and configuration only; the manifest is re-read per call | none needed |
 | `ManualController` | `final readonly`; the request, locale and user are read per call | none needed |
 | `ManualAudiences`, `ManualReaderResolver`, `ManualRootResolver`, `ManualRouteLoader`, `AudienceCacheWarmer` (1.13) | `final readonly` (the loader: readonly configuration); configuration only. The reader (root + audiences) is a value object built per request from the authorisation checker and the request's route / firewall, never stored | none needed |
 | `ChapterRedirectMap` (1.11) | `final readonly`; the redirect map compiled at container build (arrays passed as arguments), never written after construction; nothing read per request | none needed |

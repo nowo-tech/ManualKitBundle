@@ -21,7 +21,7 @@
 | HTTP | `Controller` | `ManualController`: index, chapter, `.md` redirect, sandboxed images |
 | Twig | `Twig`, `Resources/views` | `ManualLinkExtension` (`manual_href`, `manual_is_external`, `nowo_manual_layout`, `nowo_manual_asset`, `nowo_manual_asset_package`, `nowo_manual_standalone_lightbox`); `chapter.html.twig`, `layout.html.twig` |
 | Console | `Command` | `nowo:manual:check [--strict]`, `nowo:manual:stamp <locale> <chapter>` |
-| Search | `Search` | `ManualSearchText` (folding, every word matches title or tags); `ManualSearchProvider` (SearchKit SPI, registered only when SearchKit is installed) |
+| Search | `Search` | `ManualSearchText` (folding, every word matches title or tags); `ManualSearchProvider` (SearchKit SPI, registered only when SearchKit is installed); 1.18: `ManualSearchChapters` (the chapters a search or a host retriever reads: request locale, then `search.fallback_locales`, access rules applied) over the optional `MultiLocaleManualCatalogInterface` port |
 | Settings | `Settings` | 1.16: `ManualKitConfigProviderInterface` (runtime settings port) and its providers, `ManualKitSettings` (declared settings), `MachineTranslationSettings` (validation, fail closed), the `manual_kit` Instance Settings section |
 | DI | `DependencyInjection` | Flat configuration tree → `nowo_manual_kit.*` parameters, Twig paths pass (`@NowoManualKitBundle`, app overrides first) |
 | Browser | `Resources/assets/stimulus-peers`, `Resources/assets/src`, `Resources/public` | `manual_lightbox_controller.ts` (opt-in Stimulus peer); `manual-lightbox.ts` → Vite IIFE `public/js/manual-lightbox.js` (standalone lightbox); `public/css/manual.css`; all served through the `nowo_manual_kit` asset package |

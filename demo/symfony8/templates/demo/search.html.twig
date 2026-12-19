@@ -19,6 +19,8 @@
                     {% for item in items %}
                         <li class="nowo-ui-list-item">
                             <a class="nowo-ui-link" href="{{ item.url }}" data-testid="manual-search-result">{{ item.title }}</a>
+                            {# 1.18: a hit found in a fallback locale (search.fallback_locales) shows the language of its text. #}
+                            {% if item.fallback %}<span class="nowo-ui-badge nowo-ui-badge--neutral" lang="{{ item.locale }}" data-testid="manual-search-locale">{{ item.locale|upper }}</span>{% endif %}
                             <div class="nowo-ui-muted">{{ item.subtitle }}</div>
                         </li>
                     {% endfor %}
