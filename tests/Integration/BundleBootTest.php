@@ -41,6 +41,7 @@ final class BundleBootTest extends TestCase
             'groups'              => [],
             'redirects'           => [],
             'device_views'        => ['enabled' => false, 'breakpoint' => 768, 'image_suffix' => '.phone'],
+            'search'              => ['fallback_locales' => []],
             'standalone_lightbox' => false,
             'cache'               => 'cache.app',
             'settings'            => ['instance_settings' => false],

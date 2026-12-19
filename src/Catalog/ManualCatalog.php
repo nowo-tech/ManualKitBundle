@@ -54,7 +54,7 @@ use const JSON_UNESCAPED_SLASHES;
  * @author Héctor Franco Aceituno <hectorfranco@nowo.tech>
  * @copyright 2026 Nowo.tech
  */
-final readonly class ManualCatalog implements ManualCatalogInterface
+final readonly class ManualCatalog implements ManualCatalogInterface, MultiLocaleManualCatalogInterface
 {
     public const string MANIFEST = 'manifest.yaml';
 
@@ -108,7 +108,20 @@ final readonly class ManualCatalog implements ManualCatalogInterface
      */
     public function all(?string $locale = null): array
     {
-        return $this->scan($locale)[0];
+        return $this->scan([$locale])[0][0];
+    }
+
+    /**
+     * 1.18: the chapters of each locale from one read of `manifest.yaml` (the tree is resolved once, each chapter's
+     * file then per locale).
+     *
+     * @param list<string|null> $locales
+     *
+     * @return list<list<ManualChapter>>
+     */
+    public function allIn(array $locales): array
+    {
+        return $locales === [] ? [] : $this->scan(array_values($locales))[0];
     }
 
     /**
@@ -120,22 +133,27 @@ final readonly class ManualCatalog implements ManualCatalogInterface
      */
     public function problems(): array
     {
-        return $this->scan(null)[1];
+        return $this->scan([null])[1];
     }
 
     /**
-     * @return array{0: list<ManualChapter>, 1: list<string>}
+     * The manifest read once, then the chapters of each locale (1.18: several locales share the read).
+     *
+     * @param non-empty-list<string|null> $locales
+     *
+     * @return array{0: non-empty-list<list<ManualChapter>>, 1: list<string>}
      */
-    private function scan(?string $locale): array
+    private function scan(array $locales): array
     {
+        $none         = array_map(static fn (?string $locale): array => [], $locales);
         $manifestPath = $this->directory . '/' . self::MANIFEST;
         if (!is_file($manifestPath)) {
-            return [[], [sprintf('%s not found in %s.', self::MANIFEST, $this->directory)]];
+            return [$none, [sprintf('%s not found in %s.', self::MANIFEST, $this->directory)]];
         }
         try {
             $manifest = Yaml::parseFile($manifestPath);
         } catch (ParseException $e) {
-            return [[], [sprintf('%s cannot be parsed: %s', self::MANIFEST, $e->getMessage())]];
+            return [$none, [sprintf('%s cannot be parsed: %s', self::MANIFEST, $e->getMessage())]];
         }
         $rows = is_array($manifest) && is_array($manifest['chapters'] ?? null) ? $manifest['chapters'] : [];
 
@@ -190,6 +208,24 @@ final readonly class ManualCatalog implements ManualCatalogInterface
             $nodes[$slug] = [$entry, $ancestors, $folder];
         }
 
+        $lists = [];
+        foreach ($locales as $locale) {
+            $lists[] = $this->depthFirst($this->build($nodes, $locale, $problems));
+        }
+
+        return [$lists, $problems];
+    }
+
+    /**
+     * The chapters of the resolved tree in one locale (manifest order).
+     *
+     * @param array<string, array{0: array{row: array<mixed>, external: string|null, parent: string|null, audience: list<string>}, 1: list<string>, 2: string}> $nodes
+     * @param list<string> $problems
+     *
+     * @return array<string, ManualChapter>
+     */
+    private function build(array $nodes, ?string $locale, array &$problems): array
+    {
         $built = [];
         foreach ($nodes as $slug => [$entry, $ancestors, $folder]) {
             // A chapter whose ancestor was left out (no file) goes with it.
@@ -241,7 +277,7 @@ final readonly class ManualCatalog implements ManualCatalogInterface
             );
         }
 
-        return [$this->depthFirst($built), $problems];
+        return $built;
     }
 
     /**

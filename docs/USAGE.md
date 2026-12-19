@@ -417,7 +417,8 @@ the SHA-256 of the source file. From then on:
 | `missing` | no `{locale}/{slug}.md` | the source and a notice that the chapter is not translated yet |
 | `source` | a source-locale or unlisted locale request | the source, no notice |
 
-Chapter titles, the sidebar and the search follow the translation. Images are shared (`images/`).
+Chapter titles, the sidebar and the search follow the translation (1.18: the search can also look in other locales,
+see [Search](#search)). Images are shared (`images/`), or localized under `images/<locale>/` (1.17).
 
 ## Checking translations
 
@@ -585,13 +586,52 @@ public function search(Request $request, ManualSearch $search): Response
 {
     $result = $search->search($request->query->getString('q'), 20); // ?ManualSearchResult for the current reader
 
-    return $this->render('help/search.html.twig', ['hits' => $result?->hits ?? []]); // title, url, subtitle, icon, section
+    return $this->render('help/search.html.twig', ['hits' => $result?->hits ?? []]); // title, url, subtitle, icon, section (1.18: locale, fallback)
 }
 ```
 
 `search()` adds the alternatives of `ManualSynonymsInterface` in the request locale: SearchKit's synonyms when it is
 registered with synonyms on, or your own service aliased to the interface. Synonyms only widen what matches: the
 chapters, sections and blocks the reader may not open never match, with or without them.
+
+**Fallback locales (1.18).** With `search.fallback_locales` ([CONFIGURATION](CONFIGURATION.md#search)), the search
+looks in the request locale first, then in each fallback locale:
+
+```yaml
+nowo_manual_kit:
+    search:
+        fallback_locales: [en]
+```
+
+- One hit per chapter and per section (its URL and anchor): the request locale's hit wins, and fallback hits come after
+  every request-locale hit (chapters, then sections, per locale). The limit applies after the merge.
+- Every hit carries the language of its text: `ManualSearchHit::$locale` (`es`, `en`) and `$fallback` (the text is not
+  in the request locale; with fallback locales on, an untranslated chapter served from the source counts too). The
+  SearchKit group shows a neutral badge with the locale (`EN`) on those rows; mark them the same way in a search page
+  of your own (`{% if hit.fallback %}<span lang="{{ hit.locale }}">{{ hit.locale|upper }}</span>{% endif %}`).
+- The same access rules hold in every locale: the audiences and `ManualAccessInterface::canReadChapter()` are decided
+  once per chapter, on its request-locale copy, and only a readable chapter is looked at in another locale.
+- No extra read per locale: the catalog is read once for all locales (`MultiLocaleManualCatalogInterface::allIn()`,
+  implemented by `ManualCatalog`; a catalog of your own without it is read once per locale), and the host rule is called
+  once per chapter. Rendering stays per chapter and locale, from the rendered-chapter cache.
+- A hit links to the chapter in the reader's own locale (the manual is always shown in it): a section found only in the
+  English text opens the chapter with that anchor, which a translated page may not have.
+
+**A retriever of your own (1.18).** An assistant that answers from the manual (an "ask the manual" retriever) should
+read what the search reads: inject `Nowo\ManualKitBundle\Search\ManualSearchChapters` instead of filtering
+`ManualCatalogInterface::all()` yourself.
+
+```php
+$root   = $roots->resolve($request);                       // ManualRootResolver
+$reader = $root === null ? null : $readers->reader($root); // ManualReaderResolverInterface
+foreach ($reader === null ? [] : $chapters->readable($reader, $request?->getLocale()) as $entry) {
+    // $entry->chapter (render it with ReaderAwareManualRendererInterface::renderFor($entry->chapter, $reader)),
+    // $entry->rank (0 = request locale, then each fallback locale), $entry->fallback, $entry->locale().
+    // Keep the first item per "slug#anchor" and rank lower ranks first.
+}
+```
+
+The list is already filtered by audience and by the host rule, in manual order per rank, and holds no file twice.
 
 ## Services for your own code
 
@@ -697,6 +737,8 @@ final readonly class ManualKitHelpLinks implements HelpLinks
 | `role`, `admin_role` | security attributes | Hook your voter / ACL |
 | `Search\ManualSearchProvider` | SearchKit `SearchProviderInterface` | "Manual" group in the global search, only when SearchKit is installed |
 | `Search\ManualSearch` | service | 1.15: the manual search for your own search box, without SearchKit |
+| `Search\ManualSearchChapters::readable(reader, ?locale)` | service | 1.18: the chapters a search looks in (request locale, then `search.fallback_locales`), access rules applied: for a retriever of your own |
+| `Catalog\MultiLocaleManualCatalogInterface::allIn(locales)` | optional port | 1.18: chapters of several locales from one index read; implement it on a catalog of your own |
 | `Search\ManualSynonymsInterface::alternatives(text, ?locale)` | port (alias) | 1.15: synonyms of the manual's own search; default SearchKit's when installed with synonyms on, else none |
 | `template`, `layout`, `templates/bundles/NowoManualKitBundle/` | config / Twig | Your own page and layout |
 | `cache` | config | Cache pool for rendered chapters |

@@ -48,7 +48,8 @@ This bundle is **FrankenPHP worker mode friendly**. See [docs/FRANKENPHP-WORKER-
   on GitHub), an accessible CSP-safe Desktop / Phone switch on chapters that have them (viewport default, choice kept
   per reader, no reload), automatic phone screenshots (`x.webp` → `x.phone.webp`), search hits that open their view
 - **Search**: `tags` in the manifest and `<!-- tags: … -->` under a heading feed the SearchKit "Manual" group
-  (chapters and sections the viewer may read, in their locale)
+  (chapters and sections the viewer may read, in their locale); 1.18: optional fallback locales searched after it,
+  each hit marked with its language, and the same chapter list for a retriever of your own
 - **Translation checks for CI**: `nowo:manual:check --strict` fails on outdated translations and missing stable
   anchors; `nowo:manual:stamp es 02-dashboard` records that a translation matches its source again
 - **Sanitised and cached**: CommonMark + GFM through the Symfony HTML sanitiser, cached per chapter, audience, locale

@@ -37,7 +37,12 @@ use Symfony\Component\DependencyInjection\Extension\PrependExtensionInterface;
 use Symfony\Component\DependencyInjection\Loader\PhpFileLoader;
 use Symfony\Component\DependencyInjection\Reference;
 
+use function array_filter;
+use function array_map;
+use function array_unique;
+use function array_values;
 use function implode;
+use function in_array;
 use function is_array;
 use function is_dir;
 use function is_string;
@@ -79,7 +84,7 @@ final class NowoManualKitExtension extends Extension implements PrependExtension
      */
     public function load(array $configs, ContainerBuilder $container): void
     {
-        /** @var array{directory: string, source_locale: string, locales: list<string>, role: string, admin_role: string|null, audiences: array<string, string>, default_audience: string, default_firewalls: list<string>, roots: array<string, array{audiences: list<string>, role: string, home: string, firewalls: list<string>}>, docs_url: string, in_app: bool, template: string, layout: string, groups: list<array{key: string, label: string|null, translation_domain: string}>, redirects: array<string, string>, device_views: array{enabled: bool, breakpoint: int, image_suffix: string}, standalone_lightbox: bool, cache: string, settings: array{instance_settings: bool}, machine_translation: array{provider: string, service: string, api_key: string, url: string, formality: string, languages: array<string, string>, allowed_hosts: list<string>, allow_http: bool, timeout: float|int, max_duration: float|int, glossary_domains: list<string>}} $config */
+        /** @var array{directory: string, source_locale: string, locales: list<string>, role: string, admin_role: string|null, audiences: array<string, string>, default_audience: string, default_firewalls: list<string>, roots: array<string, array{audiences: list<string>, role: string, home: string, firewalls: list<string>}>, docs_url: string, in_app: bool, template: string, layout: string, groups: list<array{key: string, label: string|null, translation_domain: string}>, redirects: array<string, string>, device_views: array{enabled: bool, breakpoint: int, image_suffix: string}, standalone_lightbox: bool, search: array{fallback_locales: list<string>}, cache: string, settings: array{instance_settings: bool}, machine_translation: array{provider: string, service: string, api_key: string, url: string, formality: string, languages: array<string, string>, allowed_hosts: list<string>, allow_http: bool, timeout: float|int, max_duration: float|int, glossary_domains: list<string>}} $config */
         $config = $this->processConfiguration(new Configuration(), $configs);
         // 1.13: admin_role and audiences.admin are one setting.
         $admin                                       = $this->adminAttribute($config['admin_role'], $config['audiences']);
@@ -92,6 +97,8 @@ final class NowoManualKitExtension extends Extension implements PrependExtension
         if ($config['locales'] === []) {
             $container->setParameter(Configuration::ALIAS . '.locales', '%kernel.enabled_locales%');
         }
+        $this->validateFallbackLocales($config['search']['fallback_locales'], $config['source_locale'], $config['locales'], $container);
+        $container->setParameter(Configuration::ALIAS . '.search.fallback_locales', $config['search']['fallback_locales']);
 
         new PhpFileLoader($container, new FileLocator(__DIR__ . '/../Resources/config'))->load('services.php');
         $container->getDefinition(ManualRenderer::class)->setArgument('$cache', new Reference($config['cache']));
@@ -189,6 +196,26 @@ final class NowoManualKitExtension extends Extension implements PrependExtension
      * stops the container build. The files read are tracked, so a debug container is rebuilt when a chapter changes.
      * A `directory` built from an env var is checked at `cache:warmup` instead ({@see AudienceCacheWarmer}).
      */
+    /**
+     * 1.18: every `search.fallback_locales` entry is the source locale or a configured locale (`locales`, else
+     * `kernel.enabled_locales`): a misspelt locale fails the build instead of silently searching the source again.
+     *
+     * @param list<string> $fallbacks
+     * @param list<string> $locales
+     */
+    private function validateFallbackLocales(array $fallbacks, string $source, array $locales, ContainerBuilder $container): void
+    {
+        if ($locales === [] && $container->hasParameter('kernel.enabled_locales')) {
+            $enabled = $container->getParameter('kernel.enabled_locales');
+            $locales = is_array($enabled) ? array_values(array_filter($enabled, is_string(...))) : [];
+        }
+        $known   = [$source, ...$locales];
+        $unknown = array_values(array_filter($fallbacks, static fn (string $locale): bool => !in_array($locale, $known, true)));
+        if ($unknown !== []) {
+            throw new InvalidConfigurationException(sprintf('Invalid "nowo_manual_kit.search.fallback_locales": %s is neither the source locale nor a configured locale (%s).', implode(', ', array_map(static fn (string $locale): string => '"' . $locale . '"', $unknown)), implode(', ', array_unique($known))));
+        }
+    }
+
     private function validateAudiences(string $directory, ManualAudiences $audiences, ContainerBuilder $container): void
     {
         $resolved = $this->staticDirectory($directory, $container);

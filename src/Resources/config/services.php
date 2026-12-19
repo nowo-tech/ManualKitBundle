@@ -22,6 +22,7 @@ use Nowo\ManualKitBundle\Render\ManualRenderer;
 use Nowo\ManualKitBundle\Render\ManualRendererInterface;
 use Nowo\ManualKitBundle\Routing\ManualRouteLoader;
 use Nowo\ManualKitBundle\Search\ManualSearch;
+use Nowo\ManualKitBundle\Search\ManualSearchChapters;
 use Nowo\ManualKitBundle\Search\ManualSearchProvider;
 use Nowo\ManualKitBundle\Search\ManualSynonymsInterface;
 use Nowo\ManualKitBundle\Security\AllowAllManualChapterAccessChecker;
@@ -131,7 +132,12 @@ return static function (ContainerConfigurator $container): void {
     // 1.15: the manual search, also without SearchKit (the manual's own search box). `$synonyms`: the optional
     // ManualSynonymsInterface — the host's alias, or SearchKit's synonyms when installed and on (ManualSynonymsPass).
     $services->set(ManualSearch::class)
-        ->arg('$synonyms', service(ManualSynonymsInterface::class)->nullOnInvalid());
+        ->arg('$synonyms', service(ManualSynonymsInterface::class)->nullOnInvalid())
+        ->arg('$chapters', service(ManualSearchChapters::class));
+    // 1.18: the chapters a search looks in for a reader, request locale then search.fallback_locales — inject it in a
+    // retriever of the host application (an "ask the manual" assistant) to read what the manual search reads.
+    $services->set(ManualSearchChapters::class)
+        ->arg('$fallbackLocales', param('nowo_manual_kit.search.fallback_locales'));
 
     if (interface_exists(SearchProviderInterface::class)) {
         $services->set(ManualSearchProvider::class);

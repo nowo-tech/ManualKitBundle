@@ -7,71 +7,105 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
-- [[1.17.0] - 2026-12-18](#1170---2026-12-18)
   - [Added](#added)
   - [Changed](#changed)
-- [[1.16.0] - 2026-11-30](#1160---2026-11-30)
+  - [Documentation](#documentation)
+- [[1.17.0] - 2026-12-18](#1170---2026-12-18)
   - [Added](#added-1)
   - [Changed](#changed-1)
-  - [Dependencies](#dependencies)
-  - [Changed](#changed-2)
-- [[1.15.0] - 2026-11-26](#1150---2026-11-26)
+- [[1.16.0] - 2026-11-30](#1160---2026-11-30)
   - [Added](#added-2)
+  - [Changed](#changed-2)
+  - [Dependencies](#dependencies)
   - [Changed](#changed-3)
+- [[1.15.0] - 2026-11-26](#1150---2026-11-26)
+  - [Added](#added-3)
+  - [Changed](#changed-4)
 - [[1.14.1] - 2026-11-26](#1141---2026-11-26)
   - [Fixed](#fixed)
 - [[1.14.0] - 2026-11-23](#1140---2026-11-23)
-  - [Added](#added-3)
-- [[1.13.0] - 2026-11-21](#1130---2026-11-21)
   - [Added](#added-4)
-  - [Changed](#changed-4)
+- [[1.13.0] - 2026-11-21](#1130---2026-11-21)
+  - [Added](#added-5)
+  - [Changed](#changed-5)
   - [Tests](#tests)
 - [[1.12.1] - 2026-11-17](#1121---2026-11-17)
   - [Fixed](#fixed-1)
 - [[1.12.0] - 2026-11-17](#1120---2026-11-17)
-  - [Added](#added-5)
+  - [Added](#added-6)
   - [Tests](#tests-1)
 - [[1.11.0] - 2026-11-17](#1110---2026-11-17)
-  - [Added](#added-6)
+  - [Added](#added-7)
   - [Tests](#tests-2)
   - [Fixed](#fixed-2)
-  - [Changed](#changed-5)
-  - [Documentation](#documentation)
-- [[1.10.0] - 2026-11-13](#1100---2026-11-13)
-  - [Added](#added-7)
   - [Changed](#changed-6)
-  - [Tests](#tests-3)
-- [[1.9.0] - 2026-11-10](#190---2026-11-10)
+  - [Documentation](#documentation-1)
+- [[1.10.0] - 2026-11-13](#1100---2026-11-13)
   - [Added](#added-8)
   - [Changed](#changed-7)
-- [[1.8.0] - 2026-11-08](#180---2026-11-08)
+  - [Tests](#tests-3)
+- [[1.9.0] - 2026-11-10](#190---2026-11-10)
   - [Added](#added-9)
-- [[1.7.0] - 2026-11-07](#170---2026-11-07)
   - [Changed](#changed-8)
-- [[1.6.0] - 2026-11-02](#160---2026-11-02)
+- [[1.8.0] - 2026-11-08](#180---2026-11-08)
   - [Added](#added-10)
+- [[1.7.0] - 2026-11-07](#170---2026-11-07)
+  - [Changed](#changed-9)
+- [[1.6.0] - 2026-11-02](#160---2026-11-02)
+  - [Added](#added-11)
 - [[1.5.1] - 2026-10-30](#151---2026-10-30)
   - [Fixed](#fixed-3)
 - [[1.5.0] - 2026-10-29](#150---2026-10-29)
-  - [Added](#added-11)
-  - [Changed](#changed-9)
+  - [Added](#added-12)
+  - [Changed](#changed-10)
 - [[1.4.0] - 2026-10-28](#140---2026-10-28)
   - [Security](#security)
-  - [Changed](#changed-10)
-- [[1.3.0] - 2026-10-23](#130---2026-10-23)
-  - [Added](#added-12)
   - [Changed](#changed-11)
-- [[1.2.0] - 2026-10-23](#120---2026-10-23)
+- [[1.3.0] - 2026-10-23](#130---2026-10-23)
   - [Added](#added-13)
+  - [Changed](#changed-12)
+- [[1.2.0] - 2026-10-23](#120---2026-10-23)
+  - [Added](#added-14)
   - [Fixed](#fixed-4)
 - [[1.1.0] - 2026-10-23](#110---2026-10-23)
-  - [Added](#added-14)
+  - [Added](#added-15)
 - [[1.0.1] - 2026-10-23](#101---2026-10-23)
   - [Fixed](#fixed-5)
 - [[1.0.0] - 2026-10-23](#100---2026-10-23)
-  - [Added](#added-15)
+  - [Added](#added-16)
 
 ## [Unreleased]
+
+### Added
+
+- 1.18: `search.fallback_locales` (default `[]`: unchanged). The manual search (`ManualSearch`, the SearchKit "Manual"
+  group) looks in the request locale first, then in each fallback locale, with one hit per chapter and per section
+  (URL and anchor) and the request locale's first. Each locale must be `source_locale` or a configured locale, listed
+  once; anything else stops the container build.
+- 1.18: `ManualSearchHit::$locale` (the language of the matched text) and `$fallback` (that language is not the
+  request's, only with fallback locales). The SearchKit group shows a neutral badge with the locale (`EN`) on those rows.
+- 1.18: `Search\ManualSearchChapters::readable(reader, ?locale)`: the chapters a search looks in (request locale, then
+  the fallback locales, as `ManualSearchChapter` with `rank` and `fallback`), with the audiences and the host's
+  per-chapter rule applied once per chapter for every locale. A retriever of the host application (an "ask the manual"
+  assistant) reads the same list as the search.
+- 1.18: optional port `Catalog\MultiLocaleManualCatalogInterface::allIn(locales)`, implemented by `ManualCatalog` with
+  one read of `manifest.yaml` for all locales. With fallback locales the search reads the catalog once and calls
+  `ManualAccessInterface::canReadChapter()` once per chapter, whatever the number of locales; a host catalog without
+  the port is read once per locale.
+
+### Changed
+
+- 1.18 (ZMX-I2): a localized image must stay inside its own `images/<locale>/` folder. A symbolic link from
+  `images/es/x.webp` to another file of `images/` is no longer served under `/images/es/…` (404); the chapter shows the
+  shared `images/x.webp` instead.
+
+### Documentation
+
+- 1.18 (ZMX-I1): 1.17.0 kept `ManualRenderer::VERSION` at `3` on purpose. Its cache key gained the
+  `locale-images` component, so every chapter cached by 1.16 missed once after the upgrade.
+- 1.18 (ZMX-I4, ZMX-I5): replacing a screenshot in place keeps the cached width / height until the entry expires
+  (deploy it under a new name or clear the pool), and every file under `images/` may be served to a reader who opens
+  every chapter: keep drafts out of `images/`.
 
 ## [1.17.0] - 2026-12-18
 

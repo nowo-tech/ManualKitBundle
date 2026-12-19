@@ -41,6 +41,13 @@ final class ConfigurationTest extends TestCase
         self::assertSame(['enabled' => true, 'breakpoint' => 900, 'image_suffix' => '-mobile'], $custom['device_views']);
     }
 
+    /** 1.18: no fallback locale by default (the request locale only, the 1.17 search). */
+    public function testSearchFallbackLocalesAreEmptyByDefault(): void
+    {
+        self::assertSame(['fallback_locales' => []], (new Processor())->processConfiguration(new Configuration(), [[]])['search']);
+        self::assertSame(['en', 'pt_BR'], (new Processor())->processConfiguration(new Configuration(), [['search' => ['fallback_locales' => ['en', 'pt_BR']]]])['search']['fallback_locales']);
+    }
+
     public function testValidValuesAreAccepted(): void
     {
         $config = (new Processor())->processConfiguration(new Configuration(), [[
@@ -83,6 +90,10 @@ final class ConfigurationTest extends TestCase
         yield 'device suffix with a path' => [['device_views' => ['image_suffix' => '/../x']], '"nowo_manual_kit.device_views.image_suffix" must be one of "." "_" "-" followed by 1 to 32 letters, digits, "_" or "-" (e.g. ".phone"), got "\/..\/x".'];
         yield 'device suffix not a string' => [['device_views' => ['image_suffix' => ['.phone']]], 'nowo_manual_kit.device_views.image_suffix'];
         yield 'device breakpoint too small' => [['device_views' => ['breakpoint' => 100]], 'The value 100 is too small for path "nowo_manual_kit.device_views.breakpoint". Should be greater than or equal to 240'];
+        yield 'bad fallback locale' => [['search' => ['fallback_locales' => ['en', 'EN!']]], 'Invalid entry "EN!" in "nowo_manual_kit.search.fallback_locales": expected locales such as "en" or "pt_BR".'];
+        yield 'fallback locale with a path' => [['search' => ['fallback_locales' => ['../en']]], 'Invalid entry "..\/en" in "nowo_manual_kit.search.fallback_locales"'];
+        yield 'fallback locale not a string' => [['search' => ['fallback_locales' => [['en']]]], 'nowo_manual_kit.search.fallback_locales'];
+        yield 'fallback locale twice' => [['search' => ['fallback_locales' => ['en', 'es', 'en']]], '"nowo_manual_kit.search.fallback_locales" lists a locale twice'];
         yield 'device breakpoint not an integer' => [['device_views' => ['breakpoint' => '768px']], 'nowo_manual_kit.device_views.breakpoint'];
         yield 'unknown device key' => [['device_views' => ['devices' => ['tablet']]], 'Unrecognized option "devices" under "nowo_manual_kit.device_views"'];
         yield 'deadline below timeout' => [['machine_translation' => ['timeout' => 60, 'max_duration' => 30]], '"nowo_manual_kit.machine_translation.max_duration" must be greater than or equal to "timeout".'];

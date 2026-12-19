@@ -24,6 +24,8 @@ nowo_manual_kit:
         enabled: false
         breakpoint: 768         # CSS px: below it the phone view is the default
         image_suffix: '.phone'  # images/x.webp → images/x.phone.webp in the phone view
+    search:                     # 1.18: the manual search and ManualSearchChapters
+        fallback_locales: []    # locales searched after the request locale, e.g. [en]
     standalone_lightbox: false
     cache: cache.app
     settings:                   # 1.16: where the runtime settings come from (see Runtime settings)
@@ -45,7 +47,8 @@ nowo_manual_kit:
 The tree is strict (REQ-SF-006): unknown keys, empty `directory` / `template` / `layout` / `cache` / `admin_role`,
 1.13 audiences and roots that do not fit together (see [audiences](#audiences)), an audience the manifest or a chapter
 block names but the configuration does not,
-malformed locales, a `docs_url` or `machine_translation.url` that is not an absolute `http(s)` URL, a `deepl` provider
+malformed locales (1.18: also in `search.fallback_locales`, which must name the source locale or configured locales,
+each once), a `docs_url` or `machine_translation.url` that is not an absolute `http(s)` URL, a `deepl` provider
 without `api_key`, a `libretranslate` provider without `url` (1.16: both allowed with `settings.instance_settings: true`,
 where they may be stored instead), a `service` provider without `service` and timeouts below one second stop the container compile
 with the offending path and the allowed values, for example:
@@ -74,6 +77,7 @@ be stored in Instance Settings instead.
 - [groups](#groups)
 - [redirects](#redirects)
 - [device_views](#device_views)
+- [search](#search)
 - [standalone_lightbox](#standalone_lightbox)
 - [cache](#cache)
 - [settings](#settings)
@@ -109,8 +113,12 @@ images/es/x.phone.webp # optional phone companion of the Spanish copy
 - Served by `nowo_manual_image_locale` (`/images/{locale}/{file}`, `/{locale}/manual/images/es/x.webp` with the usual
   prefix): a reader gets it only when a chapter of that locale they may open shows it.
 - A phone companion is looked up in the folder of the picked image first, then in `images/`.
-- Adding or removing `images/<locale>/` changes the cached rendering key; replacing a file inside it does not (clear
-  the pool when you deploy new screenshots).
+- Adding or removing `images/<locale>/` changes the cached rendering key; replacing a file inside it does not, so the
+  cached `width` / `height` of the old file stay until the entry expires (a day). Deploy a changed screenshot under a
+  new name (or rename it), or clear the [cache](#cache) pool, as for `images/`.
+- Everything under `images/` is published to some reader: a reader who may open every chapter of a locale is served any
+  file of `images/<locale>/` (as any file of `images/`), referenced or not. Keep unpublished or draft screenshots out
+  of `images/`.
 
 ## source_locale
 
@@ -381,6 +389,19 @@ missing chapter or a missing anchor, with their file and line ([USAGE](USAGE.md#
 The switch labels are in the `NowoManualKitBundle` catalogue (`devices.label`, `devices.desktop`, `devices.phone`) in
 the seven locales the bundle ships; override them in your application's catalogue.
 
+## search
+
+1.18: the manual search (the SearchKit "Manual" group, `ManualSearch`) and `ManualSearchChapters`, the list of chapters a
+retriever of the host application reads ([USAGE](USAGE.md#search)).
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `fallback_locales` | `[]` | Locales searched after the request locale, in this order (e.g. `[en]`). Each must be `source_locale` or one of `locales` (`kernel.enabled_locales` when empty), each listed once; the request locale itself is skipped. `[]`: the request locale only, as in 1.17. |
+
+With fallback locales, a search reads every locale from one catalog read, keeps one hit per chapter and per section
+(URL and anchor) with the request locale's first, and gives each hit the language of its text (`ManualSearchHit::$locale`,
+`$fallback`). The audience and the host's per-chapter rule are decided once per chapter and hold in every locale.
+
 ## standalone_lightbox
 
 `false` (default): the application registers the Stimulus peer in its own build ([USAGE](USAGE.md#lightbox)). `true`:
@@ -516,4 +537,4 @@ copy the package into `framework.assets.packages` unless you override it (CDN, `
 Every key is exposed as `nowo_manual_kit.<key>` (e.g. `%nowo_manual_kit.directory%`). 1.11:
 `%nowo_manual_kit.redirects%` holds the merged map (config + manifest file) as written, before chains are collapsed.
 1.13: `%nowo_manual_kit.admin_role%` holds the admin attribute in force and `%nowo_manual_kit.audiences%` the audiences
-with `admin` filled in.
+with `admin` filled in. 1.18: `%nowo_manual_kit.search.fallback_locales%` holds `search.fallback_locales`.

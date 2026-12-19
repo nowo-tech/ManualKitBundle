@@ -5,6 +5,7 @@ This guide lists the changes integrators must apply when upgrading between versi
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.18.0](#to-1180)
 - [To 1.17.0](#to-1170)
 - [To 1.16.0](#to-1160)
 - [To 1.15.0](#to-1150)
@@ -30,6 +31,38 @@ This guide lists the changes integrators must apply when upgrading between versi
   - [From an application-local manual](#from-an-application-local-manual)
 
 ## Unreleased
+
+## To 1.18.0
+
+From **1.17.x**:
+
+```bash
+composer update nowo-tech/manual-kit-bundle
+```
+
+Nothing is required: `search.fallback_locales` defaults to `[]`, so the search reads the request locale only, as before.
+
+- **Optional: search other locales too.** List them in order; each must be `source_locale` or a configured locale
+  (`locales`, else `kernel.enabled_locales`), once. A misspelt or unconfigured locale now stops the container build.
+  ```yaml
+  nowo_manual_kit:
+      search:
+          fallback_locales: [en]
+  ```
+  Hits found only in a fallback locale come after the request-locale ones, one per chapter and section.
+  `ManualSearchHit` gains `locale` and `fallback` (new optional constructor arguments, so code that builds hits keeps
+  working); the SearchKit group shows an `EN` badge on fallback rows. Mark them in a search page of your own with
+  `hit.fallback` / `hit.locale`.
+- **A retriever of your own** (for example behind an "ask the manual" assistant) can inject
+  `Nowo\ManualKitBundle\Search\ManualSearchChapters` and loop over `readable($reader, $locale)` instead of filtering
+  `ManualCatalogInterface::all()` itself. It then follows `search.fallback_locales` and the same access rules as the
+  search ([USAGE](USAGE.md#search)).
+- **A catalog of your own** keeps working; it is read once per searched locale. Implement
+  `Nowo\ManualKitBundle\Catalog\MultiLocaleManualCatalogInterface::allIn()` to read all locales at once (for example
+  one `WHERE locale IN (…)` query).
+- **Localized images (ZMX-I2).** A file in `images/<locale>/` that is a symbolic link to another file of `images/` is no
+  longer served under the locale URL: copy the file into the locale folder, or delete the link so the chapter shows the
+  shared image.
 
 ## To 1.17.0
 

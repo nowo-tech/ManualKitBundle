@@ -8,6 +8,7 @@ use Nowo\ManualKitBundle\Audience\AudienceManifestValidator;
 use Nowo\ManualKitBundle\Audience\ManualAudiences;
 use Nowo\ManualKitBundle\CacheWarmer\AudienceCacheWarmer;
 use Nowo\ManualKitBundle\DependencyInjection\NowoManualKitExtension;
+use Nowo\ManualKitBundle\Search\ManualSearchChapters;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -56,6 +57,35 @@ final class AudiencesWiringTest extends TestCase
         self::assertSame('ROLE_ADMIN', $container->getParameter('nowo_manual_kit.admin_role'));
         self::assertSame(['admin' => 'ROLE_ADMIN'], $container->getParameter('nowo_manual_kit.audiences'));
         self::assertSame([['admin' => 'ROLE_ADMIN'], 'member', [], 'ROLE_USER', []], $container->getDefinition(ManualAudiences::class)->getArguments());
+    }
+
+    /** 1.18: search.fallback_locales reaches ManualSearchChapters; [] by default. */
+    public function testSearchFallbackLocalesAreWiredAndMustBeKnownLocales(): void
+    {
+        self::assertSame([], $this->load([])->getParameter('nowo_manual_kit.search.fallback_locales'));
+        self::assertSame(['en'], $this->load(['search' => ['fallback_locales' => ['en']]])->getParameter('nowo_manual_kit.search.fallback_locales'), 'the source locale');
+        self::assertSame(['es', 'en'], $this->load(['locales' => ['en', 'es'], 'search' => ['fallback_locales' => ['es', 'en']]])->getParameter('nowo_manual_kit.search.fallback_locales'));
+        self::assertSame('%nowo_manual_kit.search.fallback_locales%', (string) $this->load([])->getDefinition(ManualSearchChapters::class)->getArgument('$fallbackLocales'));
+
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.project_dir', dirname(__DIR__, 3));
+        $container->setParameter('kernel.enabled_locales', ['en', 'de']);
+        new NowoManualKitExtension()->load([['source_locale' => 'es', 'search' => ['fallback_locales' => ['de']]]], $container);
+        self::assertSame(['de'], $container->getParameter('nowo_manual_kit.search.fallback_locales'), 'locales [] = kernel.enabled_locales');
+
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('Invalid "nowo_manual_kit.search.fallback_locales": "fr", "de" is neither the source locale nor a configured locale (en, es).');
+        $this->load(['locales' => ['en', 'es'], 'search' => ['fallback_locales' => ['fr', 'en', 'de']]]);
+    }
+
+    public function testAnUnknownFallbackLocaleFailsWithoutEnabledLocales(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.project_dir', dirname(__DIR__, 3));
+
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('"es" is neither the source locale nor a configured locale (en).');
+        new NowoManualKitExtension()->load([['search' => ['fallback_locales' => ['es']]]], $container);
     }
 
     public function testAdminRoleIsAnAliasOfAudiencesAdmin(): void

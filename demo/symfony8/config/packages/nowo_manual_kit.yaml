@@ -30,3 +30,6 @@ nowo_manual_kit:
         enabled: true
         breakpoint: 768
         image_suffix: '.phone'
+    # 1.18: a Spanish reader's search also looks in the English chapters; English-only hits come last, marked "EN".
+    search:
+        fallback_locales: [en]
