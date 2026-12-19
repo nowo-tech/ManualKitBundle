@@ -531,14 +531,16 @@ final readonly class ManualController
 
     /**
      * The real path of an image file inside the manual's images directory, else null: a symbolic link pointing out of
-     * it is refused.
+     * it is refused. 1.18 (ZMX-I2): a localized image must stay inside its own `images/<locale>/` folder (itself inside
+     * `images/`), so a link from `images/es/` to a file elsewhere in `images/` is refused too.
      */
     private function confinedImage(string $file, ?string $locale = null): ?string
     {
-        $directory = realpath($this->catalog->directory() . '/images');
-        $path      = $directory === false ? false : realpath($directory . '/' . ($locale === null ? '' : $locale . '/') . $file);
+        $images    = realpath($this->catalog->directory() . '/images');
+        $directory = $images === false || $locale === null ? $images : realpath($images . '/' . $locale);
+        $path      = $directory === false ? false : realpath($directory . '/' . $file);
 
-        return $path !== false && is_file($path) && str_starts_with($path, $directory . '/') ? $path : null;
+        return $images !== false && $directory !== false && $path !== false && is_file($path) && str_starts_with($directory . '/', $images . '/') && str_starts_with($path, $directory . '/') ? $path : null;
     }
 
     /**

@@ -511,7 +511,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
         if ($name === null || preg_match(self::IMAGE_FILE, $name) !== 1) {
             return null;
         }
-        if ($locale !== null && $this->confined($locale . '/' . $name) !== null) {
+        if ($locale !== null && $this->confined($name, $locale) !== null) {
             return [$locale, $name];
         }
 
@@ -524,7 +524,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
      */
     private function localizedFolder(string $locale, string $file): ?string
     {
-        return $this->localeDirectory($locale) !== null && $this->confined($locale . '/' . $file) !== null ? $locale : null;
+        return $this->localeDirectory($locale) !== null && $this->confined($file, $locale) !== null ? $locale : null;
     }
 
     /**
@@ -537,14 +537,16 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
     }
 
     /**
-     * The real path of `$relative` (`x.webp` or `es/x.webp`) when it is a file inside the manual's images directory.
+     * The real path of `$file` when it is a file inside the manual's images directory. 1.18 (ZMX-I2): with a locale,
+     * inside `images/<locale>/` (itself inside `images/`), as the localized image route requires.
      */
-    private function confined(string $relative): ?string
+    private function confined(string $file, ?string $locale = null): ?string
     {
-        $directory = realpath($this->catalog->directory() . '/images');
-        $path      = $directory === false ? false : realpath($directory . '/' . $relative);
+        $images    = realpath($this->catalog->directory() . '/images');
+        $directory = $images === false || $locale === null ? $images : realpath($images . '/' . $locale);
+        $path      = $directory === false ? false : realpath($directory . '/' . $file);
 
-        return $path !== false && is_file($path) && str_starts_with($path, $directory . '/') ? $path : null;
+        return $images !== false && $directory !== false && $path !== false && is_file($path) && str_starts_with($directory . '/', $images . '/') && str_starts_with($path, $directory . '/') ? $path : null;
     }
 
     private function imageUrl(ManualRoot $root, ?string $locale, string $file): string

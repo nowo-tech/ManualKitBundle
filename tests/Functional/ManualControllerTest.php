@@ -159,6 +159,9 @@ final class ManualControllerTest extends WebTestCase
         file_put_contents($outside . '/secret.webp', 'secret');
         symlink($outside . '/secret.webp', $directory . '/images/es/out.webp');
         symlink($directory . '/images/a.webp', $directory . '/images/es/alias.webp');
+        // 1.18 (ZMX-I2): a link inside the locale folder is served; one to elsewhere in images/ is not (nor rendered).
+        symlink($directory . '/images/es/a.webp', $directory . '/images/es/inner.webp');
+        symlink($directory . '/images/b.webp', $directory . '/images/es/b.webp');
         try {
             $client = self::createClient(['manual' => ['directory' => $directory]], ['PHP_AUTH_USER' => 'alice', 'PHP_AUTH_PW' => 'x']);
 
@@ -192,7 +195,15 @@ final class ManualControllerTest extends WebTestCase
             $client->request('GET', '/en/manual/images/es/out.webp');
             self::assertResponseStatusCodeSame(404, 'a symbolic link out of images/');
             $client->request('GET', '/en/manual/images/es/alias.webp');
-            self::assertResponseIsSuccessful('a link to a file inside images/');
+            self::assertResponseStatusCodeSame(404, '1.18 (ZMX-I2): a link out of images/es/, even to images/');
+            $client->request('GET', '/en/manual/images/es/inner.webp');
+            self::assertResponseIsSuccessful('a link to a file inside images/es/');
+            $client->request('GET', '/es/manual/01-a');
+            self::assertResponseIsSuccessful();
+            $html = (string) $client->getResponse()->getContent();
+            self::assertStringContainsString('/images/es/a.webp"', $html);
+            self::assertStringContainsString('/images/b.webp"', $html, 'the linked-out copy falls back to the shared image');
+            self::assertStringNotContainsString('/images/es/b.webp', $html);
             $client->request('GET', '/en/manual/images/fr/a.webp');
             self::assertResponseStatusCodeSame(404, 'not even an administrator reads an unconfigured locale');
         } finally {
