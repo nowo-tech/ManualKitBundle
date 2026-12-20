@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\ManualKitBundle\Command;
 
 use Nowo\ManualKitBundle\Catalog\ManualCatalogInterface;
+use Nowo\ManualKitBundle\Catalog\MultiLocaleManualCatalogInterface;
 use Nowo\ManualKitBundle\Model\ManualChapter;
 use Nowo\ManualKitBundle\Redirect\ChapterRedirectsInterface;
 use Nowo\ManualKitBundle\Redirect\RedirectMapCompiler;
@@ -20,6 +21,7 @@ use Symfony\Component\Yaml\Yaml;
 
 use function array_filter;
 use function array_key_first;
+use function array_map;
 use function array_pop;
 use function basename;
 use function count;
@@ -257,10 +259,20 @@ final readonly class RedirectsCommand
                 $locales[] = $locale;
             }
         }
+        // 1.19: the chapters of every locale read once for the whole scan, then looked up by slug (no catalog call per
+        // link), and the anchors of each rendered target kept for this run only (local: dropped when it returns).
+        $lists   = $this->catalog instanceof MultiLocaleManualCatalogInterface ? $this->catalog->allIn($locales) : array_map($this->catalog->all(...), $locales);
+        $bySlug  = [];
+        $anchors = [];
+        foreach ($locales as $index => $locale) {
+            foreach ($lists[$index] as $chapter) {
+                $bySlug[$locale ?? ''][$chapter->slug] = $chapter;
+            }
+        }
         $rows = [];
         $seen = [];
         foreach ($locales as $locale) {
-            foreach ($this->catalog->all($locale) as $chapter) {
+            foreach ($bySlug[$locale ?? ''] ?? [] as $chapter) {
                 $file = realpath($chapter->path);
                 if ($file === false || isset($seen[$file])) {
                     continue;
@@ -268,7 +280,7 @@ final readonly class RedirectsCommand
                 $seen[$file] = true;
                 $where       = substr($file, strlen($docsRoot) + 1);
                 foreach ($this->links($file) as [$line, $target]) {
-                    $problem = $this->linkProblem($target, $file, $docsRoot, basename($directory), $chapter, $locale, $rules);
+                    $problem = $this->linkProblem($target, $file, $docsRoot, basename($directory), $chapter, $locale, $rules, $bySlug[$locale ?? ''], $anchors);
                     if ($problem !== null) {
                         $rows[] = [$problem[0], $where . ':' . $line, $problem[1]];
                     }
@@ -310,10 +322,12 @@ final readonly class RedirectsCommand
      * Why a link target is a problem (`[level, message]`), or null.
      *
      * @param array<string, string> $rules
+     * @param array<string, ManualChapter> $chapters the chapters of `$locale` by slug
+     * @param array<string, string> $anchors 1.19: the administrators' HTML of each target already rendered in this run
      *
      * @return array{0: string, 1: string}|null
      */
-    private function linkProblem(string $target, string $file, string $docsRoot, string $manual, ManualChapter $from, ?string $locale, array $rules): ?array
+    private function linkProblem(string $target, string $file, string $docsRoot, string $manual, ManualChapter $from, ?string $locale, array $rules, array $chapters, array &$anchors): ?array
     {
         if (str_starts_with($target, '#')) {
             $slug   = $from->slug;
@@ -330,14 +344,14 @@ final readonly class RedirectsCommand
         }
 
         $position = $anchor === null ? $slug : $slug . '#' . $anchor;
-        $chapter  = $this->catalog->find($slug, $locale);
+        $chapter  = $chapters[$slug] ?? null;
         if (isset($rules[$position]) || (!$chapter instanceof ManualChapter && isset($rules[$slug]))) {
             return ['warning', sprintf('Links to the old "%s": point it at "%s" directly (no redirect hop).', $position, RedirectMapCompiler::resolvePosition($position, $rules) ?? '?')];
         }
         if (!$chapter instanceof ManualChapter) {
             return ['error', sprintf('Links to "%s", which is not a chapter.', $target)];
         }
-        if ($anchor !== null && $anchor !== '' && !str_contains($this->renderer->render($chapter, true)->html, ' id="' . htmlspecialchars($anchor, ENT_QUOTES | ENT_HTML5) . '"')) {
+        if ($anchor !== null && $anchor !== '' && !str_contains($anchors[($locale ?? '') . '/' . $slug] ??= $this->renderer->render($chapter, true)->html, ' id="' . htmlspecialchars($anchor, ENT_QUOTES | ENT_HTML5) . '"')) {
             return ['error', sprintf('Links to the anchor "%s", which is not in chapter "%s"%s.', $anchor, $slug, $locale === null ? '' : ' (' . $locale . ')')];
         }
 

@@ -5,6 +5,7 @@ This guide lists the changes integrators must apply when upgrading between versi
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.19.0](#to-1190)
 - [To 1.18.0](#to-1180)
 - [To 1.17.0](#to-1170)
 - [To 1.16.0](#to-1160)
@@ -31,6 +32,28 @@ This guide lists the changes integrators must apply when upgrading between versi
   - [From an application-local manual](#from-an-application-local-manual)
 
 ## Unreleased
+
+## To 1.19.0
+
+From **1.18.x**:
+
+```bash
+composer update nowo-tech/manual-kit-bundle
+```
+
+Nothing is required. The catalog now keeps its read of `manifest.yaml` and checks the files it read on every call, so
+an edited manifest, chapter or translation is still served at once, also by a worker that is never reset.
+
+- **`nowo:manual:redirects --strict` is much faster**: it reads each locale once per run instead of once per link.
+  Nothing to change in CI.
+- **`ManualCatalog` is no longer a `readonly` class** (it stays `final`; its constructor properties are still
+  `readonly`). It implements `Symfony\Contracts\Service\ResetInterface` and is tagged `kernel.reset` by
+  autoconfiguration. Code that only uses `ManualCatalogInterface` sees no change.
+- **A catalog of your own** keeps working. Implement `MultiLocaleManualCatalogInterface` too and the redirects command
+  reads it once for all locales; without it the command calls `all()` once per locale (no longer `find()` per link).
+- **Files deployed with an old modification time and the same size** (an `rsync -t` or an archive extracted within
+  the same second as the previous read) are the one case the check can miss until the next change or
+  `services_resetter`; restart the workers after such a deploy, as for any code change.
 
 ## To 1.18.0
 

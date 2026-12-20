@@ -30,8 +30,8 @@ A bundle that is safe under **B** is safe under **A** and under classic mode / P
 
 | Area | Status | Notes |
 |------|--------|-------|
-| Mutable state in shared services | ✅ | `ManualCatalog`, `ManualRenderer`, `ManualAccess`, `ManualController`, `TranslationAudit`, `ManualSearchProvider`, `ManualSearch`, `ManualSearchChapters` (1.18) and both commands are `final readonly`; `ManualLinkExtension` holds only readonly injected collaborators and configuration. The CommonMark environment and the sanitiser are built per render, never kept. |
-| Caches | ✅ | Rendered chapters in the configured pool (`cache`, default `cache.app`), keyed by chapter, locale, translation state, audience, file mtime / size, manifest mtime and base URL — a file change is picked up without a worker restart. The manifest is re-read on each call (no in-memory copy). |
+| Mutable state in shared services | ✅ | 1.19: `ManualCatalog` keeps its read of the manual files (the manifest tree and the chapters of each locale, at most one list per configured locale plus the source one): no request, reader or user data. Every call checks the stamps of the files it read (manifest by stat + content hash, chapter / translation / external files and `include` folders by stat; a file modified in the last two seconds is not trusted) and reads again on a change, so a worker that is never reset serves no old manifest; it also implements `ResetInterface` (`kernel.reset`). `ManualRenderer`, `ManualAccess`, `ManualController`, `TranslationAudit`, `ManualSearchProvider`, `ManualSearch`, `ManualSearchChapters` (1.18) and both commands are `final readonly`; `ManualLinkExtension` holds only readonly injected collaborators and configuration. The CommonMark environment and the sanitiser are built per render, never kept. |
+| Caches | ✅ | Rendered chapters in the configured pool (`cache`, default `cache.app`), keyed by chapter, locale, translation state, audience, file mtime / size, manifest mtime and base URL — a file change is picked up without a worker restart. 1.19: the catalog keeps its read in memory and checks the files on each call (see above). `nowo:manual:redirects` keeps the rendered link targets for one run in a local of the command, never in a service. |
 | Static properties / `static` locals | ✅ | None |
 | Request / user / locale captured in services | ✅ | The controller and the search provider read the request locale and the authorisation checker per call; no service stores them. |
 | Superglobals, `putenv`, `ini_set`, `setlocale`, `exit` | ✅ | None in `src/` |
@@ -43,7 +43,8 @@ A bundle that is safe under **B** is safe under **A** and under classic mode / P
 
 | Service | State | Reset mechanism |
 |---------|-------|-----------------|
-| `ManualCatalog`, `ManualRenderer`, `ManualAccess`, `TranslationAudit`, `ManualSearchProvider`, `ManualSearchChapters` (1.18: the reader and locale are arguments; the seen-URL map is local to one search) | `final readonly`; injected collaborators and configuration only; the manifest is re-read per call | none needed |
+| `ManualCatalog` (1.19) | `final`; readonly configuration plus the kept read of the manual files (no request data), bounded by the configured locales | stamps of the files checked on every call (a changed file → read again); `reset()` on `kernel.reset` |
+| `ManualRenderer`, `ManualAccess`, `TranslationAudit`, `ManualSearchProvider`, `ManualSearchChapters` (1.18: the reader and locale are arguments; the seen-URL map is local to one search) | `final readonly`; injected collaborators and configuration only | none needed |
 | `ManualController` | `final readonly`; the request, locale and user are read per call | none needed |
 | `ManualAudiences`, `ManualReaderResolver`, `ManualRootResolver`, `ManualRouteLoader`, `AudienceCacheWarmer` (1.13) | `final readonly` (the loader: readonly configuration); configuration only. The reader (root + audiences) is a value object built per request from the authorisation checker and the request's route / firewall, never stored | none needed |
 | `ChapterRedirectMap` (1.11) | `final readonly`; the redirect map compiled at container build (arrays passed as arguments), never written after construction; nothing read per request | none needed |
@@ -66,6 +67,13 @@ after warm-up below 4 MiB.
 never reset, 900 iterations rotating a member, a developer (named audience) and a portal contact (second root); each
 response holds only the chapters and blocks of its own reader and root, and memory growth after warm-up stays below
 4 MiB.
+
+1.19: `WorkerCatalogMemoTest` (`tests/Integration/Worker/WorkerCatalogMemoTest.php`): one kernel, never reset, two
+requests with the manifest (a new chapter) and a chapter heading edited between them — the second request serves the
+new chapter and the new title; and `services_resetter` drops the catalog's kept read. `ManualCatalogMemoTest` covers the
+kept read, `reset()`, a manifest edited within the same second with the same size (content hash), two same-size writes
+of a chapter in one second (racy window), a translation that appears or goes stale, a file added to an `include`
+folder, and the speed-up of a kept `find()`.
 
 Result: no state is carried between requests, so the bundle is **safe with kernel reset false**.
 

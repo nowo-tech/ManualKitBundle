@@ -202,6 +202,11 @@ docs, URLs, images) are skipped. The renderer never rewrites these links: fix th
   warning   manual/faq.md:17        Links to the old "01-install#overview": point it at "setup#overview" directly (no redirect hop).
 ```
 
+1.19: the command reads the chapters of every locale once per run and looks each link up in that list (no catalog
+call per link); the administrators' rendering of a target is made once per run and dropped when the command ends.
+Measured with 118 chapters, 7 locales and 4,000 links: the link lookups take about 20 ms (about 28 s in 1.18, where
+each one read the manifest again), so the run time is the rendering of the link targets, once per chapter and locale.
+
 `--route-links` (repeatable, default `nowo_ui_kit.route_links`) names container parameters holding link maps; every
 `manual/<slug>.md#anchor` string found in them that still points at an old slug or a moved anchor is reported with the
 target to write instead (the host links should never need a redirect hop). A missing parameter is skipped. Target
@@ -637,7 +642,7 @@ The list is already filtered by audience and by the host rule, in manual order p
 
 | Service | Use |
 | --- | --- |
-| `ManualCatalog` | `all(?locale)`, `visible(admin, ?locale)`, `find(slug, ?locale)`, `neighbours()`, `sourceHash()` |
+| `ManualCatalog` | `all(?locale)`, `visible(admin, ?locale)`, `find(slug, ?locale)`, `neighbours()`, `sourceHash()`. 1.19: the read of `manifest.yaml` is kept per instance and checked against the files on every call (manifest by stat and content hash, chapter and translation files, `include` folders by stat), so call it as often as you need: a kept `find()` costs about 0.2–0.5 ms with 118 chapters and 7 locales, a fresh read about 6 ms |
 | `ManualRenderer` | `render(ManualChapter, admin)` → `RenderedManualChapter` (`html`, `toc` with ids and tags); 1.13 `renderFor(ManualChapter, ManualReader)`; `audienceFiltered()`, `audiencesFiltered()` |
 | `ManualAccess` | `canRead()`, `isAdmin()` with the configured roles |
 | `Audience\ManualReaderResolverInterface` | 1.13: `reader(ManualRoot)` → the `ManualReader` (root + audiences held) of the current user, or null |
