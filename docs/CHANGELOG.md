@@ -85,8 +85,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the chapters of each locale once — so `find()`, `children()`, `neighbours()`, `ancestors()` and `visible()` stop
   parsing the manifest and resolving every chapter file on each call. Every call first checks the files the read
   depended on (the manifest by stat and content hash; each chapter file, each translation file of the asked locale,
-  whether there or not, each external file and each `include` folder by stat) and reads again when one changed; a file
-  modified in the last two seconds is checked again on the next call (times are whole seconds). A long-running worker
+  whether there or not, each external file and each `include` folder by stat — with a wildcard folder segment, the
+  folder above it and every folder it expands to) and reads again when one changed; a file whose modification or
+  change time is in the last two seconds is checked again on the next call (times are whole seconds; the change time
+  catches copies that keep an old modification time). A file removed between two checks is read again without a
+  warning. A long-running worker
   (FrankenPHP worker mode, kernel kept and never reset) therefore never serves an old manifest or chapter. Measured with
   118 chapters and 7 locales: `find()` on a kept read 0.23 ms (source) / 0.46 ms (a translated locale), against 5.9 ms /
   6.3 ms for a fresh read.

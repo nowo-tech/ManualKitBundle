@@ -21,6 +21,7 @@ use function basename;
 use function clearstatcache;
 use function count;
 use function dirname;
+use function explode;
 use function file_exists;
 use function glob;
 use function hash_file;
@@ -42,11 +43,13 @@ use function stat;
 use function str_ends_with;
 use function str_starts_with;
 use function strlen;
+use function strpbrk;
 use function substr;
 use function time;
 use function trim;
 
 use const DIRECTORY_SEPARATOR;
+use const GLOB_ONLYDIR;
 use const JSON_UNESCAPED_SLASHES;
 
 /**
@@ -245,18 +248,21 @@ final class ManualCatalog implements ManualCatalogInterface, MultiLocaleManualCa
      */
     private function stamp(string $path): string
     {
-        $stat = file_exists($path) ? stat($path) : false;
+        // ZNR-I3: `@` — a file removed between the check and the read is simply absent (or a new stamp): read again.
+        $stat = @stat($path);
         if ($stat === false) {
             return '-';
         }
-        if ($stat['mtime'] >= time() - 1) {
-            // Written this second or the last one: another write in the same second would keep these times and
-            // maybe the size, so the stamp is not trusted until the file settles (it is read again meanwhile).
+        if (max($stat['mtime'], $stat['ctime']) >= time() - 1) {
+            // Written (or its times set: `cp -p`, `rsync -t`, `tar x` keep an old mtime but not the ctime) this second
+            // or the last one: another write in the same second would keep these times and maybe the size, so the
+            // stamp is not trusted until the file settles (it is read again meanwhile).
             return self::RACY;
         }
         $stamp = $stat['ino'] . ':' . $stat['size'] . ':' . $stat['mtime'] . ':' . $stat['ctime'];
 
-        return str_ends_with($path, '/' . self::MANIFEST) ? $stamp . ':' . hash_file('xxh128', $path) : $stamp;
+        // A failed hash (the file just went away) gives a stamp the next check cannot match: read again.
+        return str_ends_with($path, '/' . self::MANIFEST) ? $stamp . ':' . @hash_file('xxh128', $path) : $stamp;
     }
 
     /**
@@ -670,7 +676,7 @@ final class ManualCatalog implements ManualCatalogInterface, MultiLocaleManualCa
     {
         $base = $this->directory . '/' . $pattern;
         // 1.19: a file added to or removed from the folder changes the folder's times.
-        $this->depend(is_dir($base) ? $base : dirname($base));
+        $this->dependOnFolders(is_dir($base) ? $base : dirname($base));
         $paths = is_dir($base) ? (glob(rtrim($base, '/') . '/*.md') ?: []) : (glob($base) ?: []);
         $files = [];
         foreach ($paths as $path) {
@@ -685,6 +691,34 @@ final class ManualCatalog implements ManualCatalogInterface, MultiLocaleManualCa
         }
 
         return array_values(array_unique($files));
+    }
+
+    /**
+     * 1.19 (ZNR-I2): the folders an `include` reads. A plain folder is stamped itself; with a wildcard in a folder
+     * segment (a `*` folder between `../docs/` and `/index.md`), the folder above the first wildcard and every folder each wildcard segment
+     * expands to (a folder added or removed at any level changes one of them).
+     */
+    private function dependOnFolders(string $folder): void
+    {
+        $prefix   = null;
+        $wildcard = false;
+        foreach (explode('/', $folder) as $part) {
+            $parent = $prefix;
+            $prefix = $prefix === null ? $part : $prefix . '/' . $part;
+            if (strpbrk($part, '*?[') === false) {
+                continue;
+            }
+            if (!$wildcard) {
+                $this->depend((string) $parent);
+                $wildcard = true;
+            }
+            foreach (glob($prefix, GLOB_ONLYDIR) ?: [] as $expanded) {
+                $this->depend($expanded);
+            }
+        }
+        if (!$wildcard) {
+            $this->depend($folder);
+        }
     }
 
     /** `docs/adr/0001 Use MySQL.md` → `0001-Use-MySQL`. */

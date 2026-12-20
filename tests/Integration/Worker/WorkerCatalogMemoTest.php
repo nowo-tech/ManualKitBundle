@@ -4,13 +4,10 @@ declare(strict_types=1);
 
 namespace Nowo\ManualKitBundle\Tests\Integration\Worker;
 
-use FilesystemIterator;
 use Nowo\ManualKitBundle\Catalog\ManualCatalog;
 use Nowo\ManualKitBundle\Tests\Support\TestKernel;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
-use RecursiveDirectoryIterator;
-use RecursiveIteratorIterator;
 use ReflectionProperty;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
@@ -22,9 +19,9 @@ use Symfony\Contracts\Service\ResetInterface;
 use function bin2hex;
 use function file_put_contents;
 use function random_bytes;
+use function sleep;
+use function sprintf;
 use function sys_get_temp_dir;
-use function time;
-use function touch;
 
 use const FILE_APPEND;
 
@@ -41,10 +38,6 @@ final class WorkerCatalogMemoTest extends TestCase
     {
         $this->root = sys_get_temp_dir() . '/manual-worker-memo-' . bin2hex(random_bytes(4));
         new Filesystem()->mirror(__DIR__ . '/../../Fixtures/redirects/manual', $this->root . '/manual');
-        // Older than the catalog's racy window, so the first request's read is kept (and only an edit drops it).
-        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($this->root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST) as $path) {
-            touch((string) $path, time() - 10);
-        }
     }
 
     protected function tearDown(): void
@@ -54,6 +47,8 @@ final class WorkerCatalogMemoTest extends TestCase
 
     public function testTwoRequestsInOneKeptKernelSeeTheEditsMadeBetweenThem(): void
     {
+        // Older than the catalog's racy window, so the first request's read is kept (and only an edit drops it).
+        sleep(2);
         $kernel = new TestKernel(['directory' => $this->root . '/manual', 'redirects' => []]);
         $kernel->boot();
 
@@ -74,6 +69,29 @@ final class WorkerCatalogMemoTest extends TestCase
             self::assertSame(200, $second->getStatusCode(), 'the edited manifest is read again');
             self::assertStringContainsString('What is new', (string) $second->getContent());
             self::assertStringContainsString('Frequent questions', (string) $second->getContent(), 'the navigation has the new title');
+        } finally {
+            $kernel->shutdown();
+        }
+    }
+
+    /** ZNR-I5: the kept read holds no reader — a member and an administrator alternate on the same kept catalog. */
+    public function testTwoReadersAlternateOnOneKeptRead(): void
+    {
+        sleep(2);
+        $kernel = new TestKernel(['directory' => $this->root . '/manual', 'redirects' => []]);
+        $kernel->boot();
+
+        try {
+            $httpKernel = $kernel->getContainer()->get('http_kernel');
+            self::assertInstanceOf(HttpKernelInterface::class, $httpKernel);
+
+            for ($i = 0; $i < 6; ++$i) {
+                $admin = $this->get($httpKernel, '/en/manual/ops');
+                self::assertSame(200, $admin->getStatusCode(), sprintf('iteration %d: administrator', $i));
+                $member = $this->get($httpKernel, '/en/manual/ops', 'alice');
+                self::assertSame(404, $member->getStatusCode(), sprintf('iteration %d: the administrator read before never reaches the member', $i));
+                self::assertStringNotContainsString('/en/manual/ops', (string) $this->get($httpKernel, '/en/manual/faq', 'alice')->getContent(), sprintf('iteration %d', $i));
+            }
         } finally {
             $kernel->shutdown();
         }
@@ -103,9 +121,9 @@ final class WorkerCatalogMemoTest extends TestCase
         }
     }
 
-    private function get(HttpKernelInterface $httpKernel, string $path): Response
+    private function get(HttpKernelInterface $httpKernel, string $path, string $user = 'admin'): Response
     {
-        $request  = Request::create($path, 'GET', [], [], [], ['PHP_AUTH_USER' => 'admin', 'PHP_AUTH_PW' => 'x']);
+        $request  = Request::create($path, 'GET', [], [], [], ['PHP_AUTH_USER' => $user, 'PHP_AUTH_PW' => 'x']);
         $response = $httpKernel->handle($request);
         self::assertInstanceOf(TerminableInterface::class, $httpKernel);
         $httpKernel->terminate($request, $response);

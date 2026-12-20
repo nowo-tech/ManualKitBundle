@@ -51,9 +51,16 @@ an edited manifest, chapter or translation is still served at once, also by a wo
   autoconfiguration. Code that only uses `ManualCatalogInterface` sees no change.
 - **A catalog of your own** keeps working. Implement `MultiLocaleManualCatalogInterface` too and the redirects command
   reads it once for all locales; without it the command calls `all()` once per locale (no longer `find()` per link).
-- **Files deployed with an old modification time and the same size** (an `rsync -t` or an archive extracted within
-  the same second as the previous read) are the one case the check can miss until the next change or
-  `services_resetter`; restart the workers after such a deploy, as for any code change.
+- **The redirects command now looks link targets up in `all()` (or `allIn()`) keyed by slug, not with `find()`.** With a
+  catalog of your own, a chapter that `find()` returns but `all()` leaves out is now reported as "not a chapter", and
+  of two chapters with the same slug the last one listed is the one checked.
+- **Freshness** — a file whose modification or change time is in the last two seconds is read again on every call
+  until it settles, so a copy that keeps an old modification time (`cp -p`, `rsync -t --inplace`, `tar x`) is seen
+  too (its change time is new). A file whose modification time is in the future (a clock skew between the build and
+  the server) stays "recent" until that time passes: the catalog reads it on every call (correct, only slower). Fix
+  the times (`touch`) if `find()` stays slow after a deploy.
+- **`include` with a wildcard folder** (`../docs/*/*.md`): the folder above the wildcard and every folder it expands
+  to are checked, so a folder or a file added at either level is seen.
 
 ## To 1.18.0
 
