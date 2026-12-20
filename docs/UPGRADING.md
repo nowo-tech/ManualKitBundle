@@ -5,6 +5,7 @@ This guide lists the changes integrators must apply when upgrading between versi
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.19.0](#to-1190)
 - [To 1.18.0](#to-1180)
 - [To 1.17.0](#to-1170)
 - [To 1.16.0](#to-1160)
@@ -31,6 +32,35 @@ This guide lists the changes integrators must apply when upgrading between versi
   - [From an application-local manual](#from-an-application-local-manual)
 
 ## Unreleased
+
+## To 1.19.0
+
+From **1.18.x**:
+
+```bash
+composer update nowo-tech/manual-kit-bundle
+```
+
+Nothing is required. The catalog now keeps its read of `manifest.yaml` and checks the files it read on every call, so
+an edited manifest, chapter or translation is still served at once, also by a worker that is never reset.
+
+- **`nowo:manual:redirects --strict` is much faster**: it reads each locale once per run instead of once per link.
+  Nothing to change in CI.
+- **`ManualCatalog` is no longer a `readonly` class** (it stays `final`; its constructor properties are still
+  `readonly`). It implements `Symfony\Contracts\Service\ResetInterface` and is tagged `kernel.reset` by
+  autoconfiguration. Code that only uses `ManualCatalogInterface` sees no change.
+- **A catalog of your own** keeps working. Implement `MultiLocaleManualCatalogInterface` too and the redirects command
+  reads it once for all locales; without it the command calls `all()` once per locale (no longer `find()` per link).
+- **The redirects command now looks link targets up in `all()` (or `allIn()`) keyed by slug, not with `find()`.** With a
+  catalog of your own, a chapter that `find()` returns but `all()` leaves out is now reported as "not a chapter", and
+  of two chapters with the same slug the last one listed is the one checked.
+- **Freshness** — a file whose modification or change time is in the last two seconds is read again on every call
+  until it settles, so a copy that keeps an old modification time (`cp -p`, `rsync -t --inplace`, `tar x`) is seen
+  too (its change time is new). A file whose modification time is in the future (a clock skew between the build and
+  the server) stays "recent" until that time passes: the catalog reads it on every call (correct, only slower). Fix
+  the times (`touch`) if `find()` stays slow after a deploy.
+- **`include` with a wildcard folder** (`../docs/*/*.md`): the folder above the wildcard and every folder it expands
+  to are checked, so a folder or a file added at either level is seen.
 
 ## To 1.18.0
 

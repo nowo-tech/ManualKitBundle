@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nowo\ManualKitBundle\Tests\Functional;
 
+use Nowo\ManualKitBundle\Catalog\MultiLocaleManualCatalogInterface;
+use Nowo\ManualKitBundle\Tests\Support\HostManualCatalog;
 use Nowo\ManualKitBundle\Tests\Support\TestKernel;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -163,6 +165,23 @@ final class RedirectsCommandTest extends KernelTestCase
         self::assertMatchesRegularExpression('/error\s+manual\/es\/setup\.md:10\s+Links to the anchor "nein", which is not in chapter "deploy" \(es\)\./', $output);
         self::assertStringNotContainsString('nope2', $output, 'fenced code is not checked');
         self::assertStringContainsString('3 error(s)', $output);
+    }
+
+    /** 1.19: a host catalog without {@see MultiLocaleManualCatalogInterface} is read once per locale, as before. */
+    public function testAHostCatalogWithoutTheMultiLocalePortIsScannedPerLocale(): void
+    {
+        self::ensureKernelShutdown();
+        $kernel = new TestKernel(['directory' => '%kernel.project_dir%/tests/Fixtures/manual', 'redirects' => []], catalog: HostManualCatalog::class);
+        $kernel->boot();
+
+        try {
+            $command = new CommandTester(new Application($kernel)->find('nowo:manual:redirects'));
+
+            self::assertSame(Command::FAILURE, $command->execute([]));
+            self::assertMatchesRegularExpression('/error\s+manual\/es\/README\.md:4\s+Links to the anchor "filters", which is not in chapter "01-using" \(es\)/', $command->getDisplay());
+        } finally {
+            $kernel->shutdown();
+        }
     }
 
     /**

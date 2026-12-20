@@ -9,6 +9,7 @@ use Nowo\ManualKitBundle\Model\ManualChapter;
 use Nowo\ManualKitBundle\Model\TranslationState;
 use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
+use Symfony\Contracts\Service\ResetInterface;
 
 use function array_filter;
 use function array_key_exists;
@@ -17,9 +18,13 @@ use function array_reverse;
 use function array_unique;
 use function array_values;
 use function basename;
+use function clearstatcache;
 use function count;
 use function dirname;
+use function explode;
+use function file_exists;
 use function glob;
+use function hash_file;
 use function implode;
 use function in_array;
 use function is_array;
@@ -34,13 +39,17 @@ use function realpath;
 use function rtrim;
 use function sort;
 use function sprintf;
+use function stat;
 use function str_ends_with;
 use function str_starts_with;
 use function strlen;
+use function strpbrk;
 use function substr;
+use function time;
 use function trim;
 
 use const DIRECTORY_SEPARATOR;
+use const GLOB_ONLYDIR;
 use const JSON_UNESCAPED_SLASHES;
 
 /**
@@ -51,15 +60,26 @@ use const JSON_UNESCAPED_SLASHES;
  * `<!-- translation-of: <hash> -->` — the {@see self::sourceHash()} of the source it was written from, so a changed
  * source marks it {@see TranslationState::Outdated}. A chapter without a translation is served from the source.
  *
+ * 1.19: the read is kept per instance (the tree once, then the chapters of each locale once), so `find()`,
+ * `children()` and the commands stop parsing the manifest on every call. Every call checks the files the read
+ * depended on first — the manifest (its stat and a hash of its content), each chapter file, each translation file
+ * that is or could be there, each `include` folder — and reads again when one changed, so a long-running worker
+ * (FrankenPHP worker mode, kernel kept and never reset) never serves an old manifest or chapter. {@see self::reset()}
+ * (tag `kernel.reset`) drops the memo between requests when the host resets services. Only what the files say is kept:
+ * nothing of the request or the reader.
+ *
  * @author Héctor Franco Aceituno <hectorfranco@nowo.tech>
  * @copyright 2026 Nowo.tech
  */
-final readonly class ManualCatalog implements ManualCatalogInterface, MultiLocaleManualCatalogInterface
+final class ManualCatalog implements ManualCatalogInterface, MultiLocaleManualCatalogInterface, ResetInterface
 {
     public const string MANIFEST = 'manifest.yaml';
 
     /** 1.13: the audience of a chapter whose manifest `audience` is malformed: no reader holds it. */
     private const string NOBODY = '-';
+
+    /** 1.19: the stamp of a file modified too recently to be trusted (never equal to the next check). */
+    private const string RACY = '!';
 
     /** A chapter slug (also a URL segment and a file name). */
     public const string SLUG = '/^[A-Za-z0-9-]+\z/';
@@ -72,11 +92,45 @@ final readonly class ManualCatalog implements ManualCatalogInterface, MultiLocal
      * @param ManualAudiences $audiences 1.13: the audience names a manifest row may use and the default audience
      */
     public function __construct(
-        private string $directory,
-        private string $sourceLocale = 'en',
-        private array $locales = [],
-        private ManualAudiences $audiences = new ManualAudiences(),
+        private readonly string $directory,
+        private readonly string $sourceLocale = 'en',
+        private readonly array $locales = [],
+        private readonly ManualAudiences $audiences = new ManualAudiences(),
     ) {
+    }
+
+    /**
+     * 1.19: the resolved tree of the last read, the problems it found and the stamp of every file it depended on.
+     *
+     * @var array{nodes: array<string, array{0: array{row: array<mixed>, external: string|null, parent: string|null, audience: list<string>}, 1: list<string>, 2: string}>, problems: list<string>, stamps: array<string, string>}|null
+     */
+    private ?array $tree = null;
+
+    /**
+     * 1.19: the chapters of each locale built from {@see self::$tree} (`''` = the source chapters, which every
+     * locale without translations also reads: at most one entry per configured locale), with the stamps of the
+     * locale's translation files.
+     *
+     * @var array<string, array{0: list<ManualChapter>, 1: array<string, string>}>
+     */
+    private array $lists = [];
+
+    /**
+     * 1.19: the stamps of the read in progress (filled in before each file is read).
+     *
+     * @var array<string, string>
+     */
+    private array $stamps = [];
+
+    /**
+     * 1.19: drops the kept read (tag `kernel.reset`). Not needed for freshness — every call checks the files — but it
+     * keeps a worker from holding the manual between requests when the host resets services.
+     */
+    public function reset(): void
+    {
+        $this->tree   = null;
+        $this->lists  = [];
+        $this->stamps = [];
     }
 
     /**
@@ -105,10 +159,12 @@ final readonly class ManualCatalog implements ManualCatalogInterface, MultiLocal
 
     /**
      * @return list<ManualChapter>
+     *
+     * @phpstan-impure
      */
     public function all(?string $locale = null): array
     {
-        return $this->scan([$locale])[0][0];
+        return $this->scan([$locale])[0];
     }
 
     /**
@@ -118,10 +174,12 @@ final readonly class ManualCatalog implements ManualCatalogInterface, MultiLocal
      * @param list<string|null> $locales
      *
      * @return list<list<ManualChapter>>
+     *
+     * @phpstan-impure
      */
     public function allIn(array $locales): array
     {
-        return $locales === [] ? [] : $this->scan(array_values($locales))[0];
+        return $locales === [] ? [] : $this->scan(array_values($locales));
     }
 
     /**
@@ -130,30 +188,135 @@ final readonly class ManualCatalog implements ManualCatalogInterface, MultiLocal
      * `nowo:manual:check --strict` (or `--sources`) fails on these.
      *
      * @return list<string>
+     *
+     * @phpstan-impure
      */
     public function problems(): array
     {
-        return $this->scan([null])[1];
+        // 1.19: the source chapters built again (not kept): their problems also look at every translation file.
+        $tree     = $this->tree();
+        $problems = $tree['problems'];
+        $this->build($tree['nodes'], null, $problems);
+
+        return $problems;
     }
 
     /**
-     * The manifest read once, then the chapters of each locale (1.18: several locales share the read).
+     * 1.19: the kept tree when no file it was read from changed since, else a new read.
+     *
+     * @return array{nodes: array<string, array{0: array{row: array<mixed>, external: string|null, parent: string|null, audience: list<string>}, 1: list<string>, 2: string}>, problems: list<string>, stamps: array<string, string>}
+     */
+    private function tree(): array
+    {
+        clearstatcache();
+        if ($this->tree !== null && $this->unchanged($this->tree['stamps'])) {
+            return $this->tree;
+        }
+        $this->lists        = [];
+        $this->stamps       = [];
+        [$nodes, $problems] = $this->read();
+        $this->tree         = ['nodes' => $nodes, 'problems' => $problems, 'stamps' => $this->stamps];
+        $this->stamps       = [];
+
+        return $this->tree;
+    }
+
+    /**
+     * @param array<string, string> $stamps
+     */
+    private function unchanged(array $stamps): bool
+    {
+        foreach ($stamps as $path => $stamp) {
+            if ($stamp === self::RACY || $this->stamp($path) !== $stamp) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** 1.19: records what `$path` is right now, before the read uses it (so a later change is always seen). */
+    private function depend(string $path): void
+    {
+        $this->stamps[$path] ??= $this->stamp($path);
+    }
+
+    /**
+     * What a file or folder is: absent, or its inode, size, modification and change times (plus a hash of its content
+     * for the manifest). A file modified in the last two seconds is not trusted: times are in whole seconds, so a
+     * second write of the same size in the same second would otherwise go unseen.
+     */
+    private function stamp(string $path): string
+    {
+        // ZNR-I3: `@` — a file removed between the check and the read is simply absent (or a new stamp): read again.
+        $stat = @stat($path);
+        if ($stat === false) {
+            return '-';
+        }
+        if (max($stat['mtime'], $stat['ctime']) >= time() - 1) {
+            // Written (or its times set: `cp -p`, `rsync -t`, `tar x` keep an old mtime but not the ctime) this second
+            // or the last one: another write in the same second would keep these times and maybe the size, so the
+            // stamp is not trusted until the file settles (it is read again meanwhile).
+            return self::RACY;
+        }
+        $stamp = $stat['ino'] . ':' . $stat['size'] . ':' . $stat['mtime'] . ':' . $stat['ctime'];
+
+        // A failed hash (the file just went away) gives a stamp the next check cannot match: read again.
+        return str_ends_with($path, '/' . self::MANIFEST) ? $stamp . ':' . @hash_file('xxh128', $path) : $stamp;
+    }
+
+    /**
+     * The chapters of each locale from the kept tree (1.19: each locale built once, and again when the tree or one of
+     * the locale's translation files changes).
      *
      * @param non-empty-list<string|null> $locales
      *
-     * @return array{0: non-empty-list<list<ManualChapter>>, 1: list<string>}
+     * @return non-empty-list<list<ManualChapter>>
      */
     private function scan(array $locales): array
     {
-        $none         = array_map(static fn (?string $locale): array => [], $locales);
+        $tree  = $this->tree();
+        $lists = [];
+        foreach ($locales as $locale) {
+            // A locale without translations reads the source chapters: one entry for all of them.
+            $key = $locale !== null && $this->translates($locale) ? $locale : '';
+            if (!isset($this->lists[$key]) || !$this->unchanged($this->lists[$key][1])) {
+                $this->stamps = [];
+                if ($key !== '') {
+                    // Only this locale's translations: a change in another locale leaves this list kept.
+                    foreach ($tree['nodes'] as $slug => [$entry, , $folder]) {
+                        if ($entry['external'] === null) {
+                            $this->depend($this->translationPath($slug, $key, $folder));
+                        }
+                    }
+                }
+                $stamps            = $this->stamps;
+                $this->stamps      = [];
+                $built             = [];
+                $this->lists[$key] = [$this->depthFirst($this->build($tree['nodes'], $key === '' ? null : $key, $built)), $stamps];
+            }
+            $lists[] = $this->lists[$key][0];
+        }
+
+        return $lists;
+    }
+
+    /**
+     * The manifest read once: the resolved tree and its problems (each file stamped before it is read).
+     *
+     * @return array{0: array<string, array{0: array{row: array<mixed>, external: string|null, parent: string|null, audience: list<string>}, 1: list<string>, 2: string}>, 1: list<string>}
+     */
+    private function read(): array
+    {
         $manifestPath = $this->directory . '/' . self::MANIFEST;
+        $this->depend($manifestPath);
         if (!is_file($manifestPath)) {
-            return [$none, [sprintf('%s not found in %s.', self::MANIFEST, $this->directory)]];
+            return [[], [sprintf('%s not found in %s.', self::MANIFEST, $this->directory)]];
         }
         try {
             $manifest = Yaml::parseFile($manifestPath);
         } catch (ParseException $e) {
-            return [$none, [sprintf('%s cannot be parsed: %s', self::MANIFEST, $e->getMessage())]];
+            return [[], [sprintf('%s cannot be parsed: %s', self::MANIFEST, $e->getMessage())]];
         }
         $rows = is_array($manifest) && is_array($manifest['chapters'] ?? null) ? $manifest['chapters'] : [];
 
@@ -206,14 +369,13 @@ final readonly class ManualCatalog implements ManualCatalogInterface, MultiLocal
                 }
             }
             $nodes[$slug] = [$entry, $ancestors, $folder];
+            // 1.19: what the source chapter is built from (each locale stamps its own translations, see scan()).
+            if ($entry['external'] === null) {
+                $this->depend($this->sourcePath($slug, $folder));
+            }
         }
 
-        $lists = [];
-        foreach ($locales as $locale) {
-            $lists[] = $this->depthFirst($this->build($nodes, $locale, $problems));
-        }
-
-        return [$lists, $problems];
+        return [$nodes, $problems];
     }
 
     /**
@@ -365,6 +527,7 @@ final readonly class ManualCatalog implements ManualCatalogInterface, MultiLocal
         $folder = implode('/', $ancestors);
         foreach ([$folder, ''] as $candidate) {
             $file = $this->sourcePath($slug, $candidate);
+            $this->depend($file);
             if (is_file($file) && $this->insideManual($file)) {
                 return $candidate;
             }
@@ -486,6 +649,9 @@ final readonly class ManualCatalog implements ManualCatalogInterface, MultiLocal
 
             return [[$slug, $file]];
         }
+        if (!$nested) {
+            $this->depend($this->sourcePath($slug));
+        }
         if (!$nested && !is_file($this->sourcePath($slug))) {
             $problems[] = sprintf('%s lists "%s", which has no Markdown file.', self::MANIFEST, $slug);
 
@@ -508,7 +674,9 @@ final readonly class ManualCatalog implements ManualCatalogInterface, MultiLocal
      */
     private function included(string $pattern, array &$problems): array
     {
-        $base  = $this->directory . '/' . $pattern;
+        $base = $this->directory . '/' . $pattern;
+        // 1.19: a file added to or removed from the folder changes the folder's times.
+        $this->dependOnFolders(is_dir($base) ? $base : dirname($base));
         $paths = is_dir($base) ? (glob(rtrim($base, '/') . '/*.md') ?: []) : (glob($base) ?: []);
         $files = [];
         foreach ($paths as $path) {
@@ -525,6 +693,34 @@ final readonly class ManualCatalog implements ManualCatalogInterface, MultiLocal
         return array_values(array_unique($files));
     }
 
+    /**
+     * 1.19 (ZNR-I2): the folders an `include` reads. A plain folder is stamped itself; with a wildcard in a folder
+     * segment (a `*` folder between `../docs/` and `/index.md`), the folder above the first wildcard and every folder each wildcard segment
+     * expands to (a folder added or removed at any level changes one of them).
+     */
+    private function dependOnFolders(string $folder): void
+    {
+        $prefix   = null;
+        $wildcard = false;
+        foreach (explode('/', $folder) as $part) {
+            $parent = $prefix;
+            $prefix = $prefix === null ? $part : $prefix . '/' . $part;
+            if (strpbrk($part, '*?[') === false) {
+                continue;
+            }
+            if (!$wildcard) {
+                $this->depend((string) $parent);
+                $wildcard = true;
+            }
+            foreach (glob($prefix, GLOB_ONLYDIR) ?: [] as $expanded) {
+                $this->depend($expanded);
+            }
+        }
+        if (!$wildcard) {
+            $this->depend($folder);
+        }
+    }
+
     /** `docs/adr/0001 Use MySQL.md` → `0001-Use-MySQL`. */
     private static function slugFor(string $file): string
     {
@@ -533,6 +729,8 @@ final readonly class ManualCatalog implements ManualCatalogInterface, MultiLocal
 
     /**
      * @return list<ManualChapter>
+     *
+     * @phpstan-impure
      */
     public function visible(bool $admin, ?string $locale = null): array
     {
@@ -541,6 +739,8 @@ final readonly class ManualCatalog implements ManualCatalogInterface, MultiLocal
 
     /**
      * Finds a chapter by slug in the given locale, or null.
+     *
+     * @phpstan-impure
      */
     public function find(string $slug, ?string $locale = null): ?ManualChapter
     {
@@ -656,6 +856,7 @@ final readonly class ManualCatalog implements ManualCatalogInterface, MultiLocal
      */
     private function externalFile(string $file): ?string
     {
+        $this->depend($this->directory . '/' . $file);
         $root = realpath(dirname($this->directory));
         $path = realpath($this->directory . '/' . $file);
         if ($root === false || $path === false || !str_starts_with($path, $root . DIRECTORY_SEPARATOR) || !str_ends_with($path, '.md') || !is_file($path)) {

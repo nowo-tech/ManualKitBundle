@@ -53,10 +53,10 @@ final class TranslationAuditTest extends TestCase
         self::assertSame([TranslationState::Translated, 'Inicio'], [$readme->translation, $readme->title], 'the heading still follows the marker');
 
         file_put_contents($this->directory . '/README.md', "# Home, changed\n");
-        self::assertSame(TranslationState::Outdated, $catalog->find('README', 'es')->translation);
+        self::assertSame(TranslationState::Outdated, $catalog->find('README', 'es')?->translation);
         self::assertTrue($audit->stamp('README', 'es'));
         self::assertSame(1, substr_count((string) file_get_contents($this->directory . '/es/README.md'), 'translation-of'), 'replaced, not stacked');
-        self::assertSame(TranslationState::Translated, $catalog->find('README', 'es')->translation);
+        self::assertSame(TranslationState::Translated, $catalog->find('README', 'es')?->translation);
     }
 
     /** 1.12: a device block is part of the source the stamp records — editing one makes the translation outdated. */

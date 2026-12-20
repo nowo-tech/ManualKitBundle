@@ -53,6 +53,7 @@
         "symfony/mime": "^7.4 || ^8.0",
         "symfony/routing": "^7.4 || ^8.0",
         "symfony/security-core": "^7.4 || ^8.0",
+        "symfony/service-contracts": "^3.5",
         "symfony/string": "^7.4 || ^8.0",
         "symfony/translation-contracts": "^3.5",
         "symfony/twig-bundle": "^7.4 || ^8.0",

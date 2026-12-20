@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "64002b8cc56e2d5e3f071033e6e93abb",
+    "content-hash": "68a9b8b9ba109cc70f8d5b3751122b32",
     "packages": [
         {
             "name": "dflydev/dot-access-data",

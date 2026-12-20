@@ -7,28 +7,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+  - [Changed](#changed)
+  - [Dependencies](#dependencies)
 - [[1.18.0] - 2026-12-19](#1180---2026-12-19)
   - [Added](#added)
-  - [Changed](#changed)
+  - [Changed](#changed-1)
   - [Documentation](#documentation)
 - [[1.17.0] - 2026-12-18](#1170---2026-12-18)
   - [Added](#added-1)
-  - [Changed](#changed-1)
+  - [Changed](#changed-2)
 - [[1.16.0] - 2026-11-30](#1160---2026-11-30)
   - [Added](#added-2)
-  - [Changed](#changed-2)
-  - [Dependencies](#dependencies)
   - [Changed](#changed-3)
+  - [Dependencies](#dependencies-1)
+  - [Changed](#changed-4)
 - [[1.15.0] - 2026-11-26](#1150---2026-11-26)
   - [Added](#added-3)
-  - [Changed](#changed-4)
+  - [Changed](#changed-5)
 - [[1.14.1] - 2026-11-26](#1141---2026-11-26)
   - [Fixed](#fixed)
 - [[1.14.0] - 2026-11-23](#1140---2026-11-23)
   - [Added](#added-4)
 - [[1.13.0] - 2026-11-21](#1130---2026-11-21)
   - [Added](#added-5)
-  - [Changed](#changed-5)
+  - [Changed](#changed-6)
   - [Tests](#tests)
 - [[1.12.1] - 2026-11-17](#1121---2026-11-17)
   - [Fixed](#fixed-1)
@@ -39,32 +41,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - [Added](#added-7)
   - [Tests](#tests-2)
   - [Fixed](#fixed-2)
-  - [Changed](#changed-6)
+  - [Changed](#changed-7)
   - [Documentation](#documentation-1)
 - [[1.10.0] - 2026-11-13](#1100---2026-11-13)
   - [Added](#added-8)
-  - [Changed](#changed-7)
+  - [Changed](#changed-8)
   - [Tests](#tests-3)
 - [[1.9.0] - 2026-11-10](#190---2026-11-10)
   - [Added](#added-9)
-  - [Changed](#changed-8)
+  - [Changed](#changed-9)
 - [[1.8.0] - 2026-11-08](#180---2026-11-08)
   - [Added](#added-10)
 - [[1.7.0] - 2026-11-07](#170---2026-11-07)
-  - [Changed](#changed-9)
+  - [Changed](#changed-10)
 - [[1.6.0] - 2026-11-02](#160---2026-11-02)
   - [Added](#added-11)
 - [[1.5.1] - 2026-10-30](#151---2026-10-30)
   - [Fixed](#fixed-3)
 - [[1.5.0] - 2026-10-29](#150---2026-10-29)
   - [Added](#added-12)
-  - [Changed](#changed-10)
+  - [Changed](#changed-11)
 - [[1.4.0] - 2026-10-28](#140---2026-10-28)
   - [Security](#security)
-  - [Changed](#changed-11)
+  - [Changed](#changed-12)
 - [[1.3.0] - 2026-10-23](#130---2026-10-23)
   - [Added](#added-13)
-  - [Changed](#changed-12)
+  - [Changed](#changed-13)
 - [[1.2.0] - 2026-10-23](#120---2026-10-23)
   - [Added](#added-14)
   - [Fixed](#fixed-4)
@@ -76,6 +78,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - [Added](#added-16)
 
 ## [Unreleased]
+
+### Changed
+
+- 1.19 (MK-SCAN-MEMO): `ManualCatalog` keeps its read of `manifest.yaml` per instance — the resolved tree once, then
+  the chapters of each locale once — so `find()`, `children()`, `neighbours()`, `ancestors()` and `visible()` stop
+  parsing the manifest and resolving every chapter file on each call. Every call first checks the files the read
+  depended on (the manifest by stat and content hash; each chapter file, each translation file of the asked locale,
+  whether there or not, each external file and each `include` folder by stat — with a wildcard folder segment, the
+  folder above it and every folder it expands to) and reads again when one changed; a file whose modification or
+  change time is in the last two seconds is checked again on the next call (times are whole seconds; the change time
+  catches copies that keep an old modification time). A file removed between two checks is read again without a
+  warning. A long-running worker
+  (FrankenPHP worker mode, kernel kept and never reset) therefore never serves an old manifest or chapter. Measured with
+  118 chapters and 7 locales: `find()` on a kept read 0.23 ms (source) / 0.46 ms (a translated locale), against 5.9 ms /
+  6.3 ms for a fresh read.
+- 1.19: `ManualCatalog` implements `Symfony\Contracts\Service\ResetInterface` (autoconfigured `kernel.reset`):
+  `services_resetter` drops the kept read between requests when the host resets services. The class is no longer
+  `readonly` (its constructor properties still are); it stays `final`.
+- 1.19 (MK-SCAN-MEMO): `nowo:manual:redirects` reads the chapters of every locale once per run (`allIn()`, or `all()`
+  per locale for a host catalog without `MultiLocaleManualCatalogInterface`) and looks each Markdown link up in that
+  map instead of calling `find()` per link; the administrators' rendering of a link target is kept for the run (a local
+  of the command, dropped when it ends, never shared with HTTP requests). 4,000 link lookups: about 28 s with 1.18,
+  20 ms now.
+- 1.19: `ManualCatalog::problems()` builds the source chapters again on each call (not kept), so a translation file
+  linked out of the manual is reported as soon as it appears.
+
+### Dependencies
+
+- 1.19: `symfony/service-contracts` `^3.5` required directly (it was already installed through FrameworkBundle).
 
 ## [1.18.0] - 2026-12-19
 
