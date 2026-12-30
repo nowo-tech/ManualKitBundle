@@ -204,7 +204,7 @@ Every Nowo bundle with Spec Kit must ship:
 find src -type f -not -name '*.test.ts' | wc -l
 ```
 
-The **Total** row of the coverage summary in [`specs/001-baseline/code-inventory.md`](../specs/001-baseline/code-inventory.md) must match this count: **39** in **ManualKitBundle** (2026-10-29). The one build output, `Resources/public/js/manual-lightbox.js`, is listed under *Build outputs* as the product of `Resources/assets/src/manual-lightbox.ts`.
+The **Total** row of the coverage summary in [`specs/001-baseline/code-inventory.md`](../specs/001-baseline/code-inventory.md) is **106** (every file of `git ls-files src`). The command above counts the **98** production files in **ManualKitBundle**, without the 8 Vitest files. The one build output, `Resources/public/js/manual-lightbox.js`, is listed under *Build outputs* as the product of `Resources/assets/src/manual-lightbox.ts`.
 
 ---
 

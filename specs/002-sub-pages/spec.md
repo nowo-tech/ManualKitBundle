@@ -3,7 +3,7 @@
 **Feature Branch**: `feat/1.6.0`  
 **Created**: 2026-11-02  
 **Status**: Implemented (1.6.0, unreleased)  
-**Input**: symfony-beacon asked for sub-pages in the manual. Agreed scope: an optional `parent` per chapter, at most
+**Input**: the host application asked for sub-pages in the manual. Agreed scope: an optional `parent` per chapter, at most
 three levels as a hard limit, nested URLs, inherited access, tree navigation, search, links, translations, strict BC.
 
 **Related**: [`../001-baseline/spec.md`](../001-baseline/spec.md) ·
