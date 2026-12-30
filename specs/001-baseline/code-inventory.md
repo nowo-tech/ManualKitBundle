@@ -2,10 +2,9 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/manual-kit-bundle`  
-**Last audited**: 2026-11-30 (1.16.0, unreleased: runtime settings port; 1.15.0: manual search synonyms; 1.13.0: 1.11 chapter redirects, 1.13 audiences and roots; 1.6 sub-pages: [`../002-sub-pages/spec.md`](../002-sub-pages/spec.md))
+**Last audited**: 2026-12-30 (1.19.0: localized images, fallback-locale search, kept manifest read); 2026-11-30 (1.16.0, unreleased: runtime settings port; 1.15.0: manual search synonyms; 1.13.0: 1.11 chapter redirects, 1.13 audiences and roots; 1.6 sub-pages: [`../002-sub-pages/spec.md`](../002-sub-pages/spec.md))
 
-Every production unit under `src/` and the requirement that covers it. Vitest files (`*.test.ts`) are test code and
-out of scope; the built `public/js/manual-lightbox.js` is listed as the output of its named sources.
+Every production unit under `src/` and the requirement that covers it. Vitest files (`*.test.ts`) are test code, listed in their own table; the built `public/js/manual-lightbox.js` is listed as the output of its named sources.
 
 ## Bundle & DI
 
@@ -24,8 +23,9 @@ out of scope; the built `public/js/manual-lightbox.js` is listed as the output o
 
 | Source file | Spec section | Requirement IDs |
 | --- | --- | --- |
-| `Catalog/ManualCatalog.php` | Manifest, locales, translation states, chapter tree | FR-CAT-001, FR-TREE-001 |
+| `Catalog/ManualCatalog.php` | Manifest, locales, translation states, chapter tree | FR-CAT-001, FR-TREE-001, FR-CAT-003 |
 | `Catalog/ManualCatalogInterface.php` | Catalog port (1.10) | FR-PORT-001 |
+| `Catalog/MultiLocaleManualCatalogInterface.php` | Optional catalog port: chapters of several locales with one manifest read (1.18) | FR-SEARCH-005, FR-PORT-001 |
 | `Catalog/TranslationAudit.php` | Translation audit and stamping | FR-CAT-002, FR-TREE-006 |
 
 ## CLI
@@ -41,7 +41,7 @@ out of scope; the built `public/js/manual-lightbox.js` is listed as the output o
 
 | Source file | Spec section | Requirement IDs |
 | --- | --- | --- |
-| `Controller/ManualController.php` | Index, chapter, `.md` redirect, images, nested routes | FR-HTTP-001, FR-TREE-002, FR-TREE-003 |
+| `Controller/ManualController.php` | Index, chapter, `.md` redirect, images, nested routes | FR-HTTP-001, FR-TREE-002, FR-TREE-003, FR-IMG-001 |
 | `Resources/config/routes.php` | Attribute route import | FR-HTTP-001 |
 | `Routing/ManualRoutes.php` | Route of a chapter by its place in the tree | FR-TREE-002 |
 | `Routing/ManualRouteLoader.php` | 1.13: routes of one manual root (`type: nowo_manual`, resource = root name), named `nowo_manual.<root>.<route>`, carrying `_nowo_manual_root` | FR-AUD-003 |
@@ -96,6 +96,8 @@ out of scope; the built `public/js/manual-lightbox.js` is listed as the output o
 | Source file | Spec section | Requirement IDs |
 | --- | --- | --- |
 | `Search/ManualSearch.php` | 1.15: the manual search, with or without SearchKit | FR-SEARCH-001, FR-SEARCH-003, FR-TREE-004 |
+| `Search/ManualSearchChapter.php` | 1.18: one chapter to search, with its rank and fallback flag | FR-SEARCH-005 |
+| `Search/ManualSearchChapters.php` | 1.18: chapters a search looks in for a reader (request locale, then fallback locales) | FR-SEARCH-005 |
 | `Search/ManualSearchHit.php` | 1.15: one hit | FR-SEARCH-003 |
 | `Search/ManualSearchProvider.php` | SearchKit provider (1.15: SearchKit term alternatives, delegates to `ManualSearch`) | FR-SEARCH-001, FR-SEARCH-003, FR-TREE-004 |
 | `Search/ManualSearchResult.php` | 1.15: hits and total | FR-SEARCH-003 |
@@ -172,24 +174,38 @@ out of scope; the built `public/js/manual-lightbox.js` is listed as the output o
 | `Resources/translations/NowoManualKitBundle.nl.yaml` | UI strings (nl) | FR-I18N-001 |
 | `Resources/translations/NowoManualKitBundle.pt.yaml` | UI strings (pt) | FR-I18N-001 |
 
+## Tests (Vitest)
+
+| Source file | Spec section | Requirement IDs |
+| --- | --- | --- |
+| `Resources/assets/src/anchor-redirects.test.ts` | Vitest tests of `anchor-redirects` | FR-TEST-001 |
+| `Resources/assets/src/device-views.test.ts` | Vitest tests of `device-views` | FR-TEST-001 |
+| `Resources/assets/src/logger-once.test.ts` | Vitest tests of `logger-once` | FR-TEST-001 |
+| `Resources/assets/src/logger.test.ts` | Vitest tests of `logger` | FR-TEST-001 |
+| `Resources/assets/src/register-lightbox.test.ts` | Vitest tests of `register-lightbox` | FR-TEST-001 |
+| `Resources/assets/src/script-loaded.test.ts` | Vitest tests of `script-loaded` | FR-TEST-001 |
+| `Resources/assets/stimulus-peers/manual_lightbox_controller.test.ts` | Vitest tests of `manual_lightbox_controller` | FR-TEST-001 |
+| `Resources/assets/stimulus-peers/motion.test.ts` | Vitest tests of `motion` | FR-TEST-001 |
+
 ## Coverage summary
 
 | Category | Units |
 | --- | --- |
 | Bundle & DI | 8 |
-| Catalog | 3 |
+| Catalog | 4 |
 | CLI | 4 |
 | HTTP & security | 9 |
 | Rendering & model | 11 |
 | Audiences and roots (1.13) | 8 |
 | Chapter redirects (1.11) | 6 |
-| Search | 7 |
+| Search | 9 |
 | Twig | 5 |
 | Machine translation | 5 |
 | Runtime settings (1.16) | 9 |
 | Frontend assets | 10 |
 | Build outputs | 3 |
 | Translations | 7 |
-| **Total** | **95** |
+| Tests (Vitest) | 8 |
+| **Total** | **106** |
 
-Audit: `find src -type f -not -name '*.test.ts' | wc -l` → **95** (excluded: 7 `*.test.ts`: `anchor-redirects`, `device-views`, `register-lightbox`, `manual_lightbox_controller`, `motion`, `logger`, `script-loaded`).
+Audit: `git ls-files src | wc -l` → **106** (2026-12-30, 1.19.0): 98 production files and 8 `*.test.ts` test files.

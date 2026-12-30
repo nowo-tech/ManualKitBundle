@@ -10,6 +10,7 @@ the host's own template (`template`). The bundle has no UiKit dependency: its st
 - [Pages](#pages)
 - [Chapter page parts](#chapter-page-parts)
 - [Variables](#variables)
+- [Blocks](#blocks)
 - [Overrides](#overrides)
 - [Tokens](#tokens)
 - [Allowed exceptions](#allowed-exceptions)
