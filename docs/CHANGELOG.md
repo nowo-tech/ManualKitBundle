@@ -80,6 +80,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Rebuilt `src/Resources/public/js` with the locked frontend toolchain (Vite 8.4.6); no source or behaviour change.
+
 ## [1.19.0] - 2026-12-20
 
 ### Changed
