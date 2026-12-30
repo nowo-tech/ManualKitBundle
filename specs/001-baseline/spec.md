@@ -216,8 +216,8 @@ listed in "On this page", and translation commands skip it.
 
 ### Requirements defined in feature specs
 
-- **FR-TREE-001 to FR-TREE-006** (sub-pages): [spec 002](../002-sub-pages/spec.md).
-- **FR-DEVICE-001 to FR-DEVICE-003** (device views): [spec 004](../004-device-views/spec.md).
+- **FR-TREE-001 to FR-TREE-007** (sub-pages): [spec 002](../002-sub-pages/spec.md).
+- **FR-DEVICE-001 to FR-DEVICE-005** (device views): [spec 004](../004-device-views/spec.md).
 
 ## Key entities
 
