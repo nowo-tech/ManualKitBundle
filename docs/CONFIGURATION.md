@@ -62,6 +62,7 @@ be stored in Instance Settings instead.
 ## Table of contents
 
 - [directory](#directory)
+  - [Localized images](#localized-images)
 - [source_locale](#source_locale)
 - [locales](#locales)
 - [role](#role)

@@ -114,6 +114,25 @@ listed in "On this page", and translation commands skip it.
   `SynonymExpander`, wired by `ManualSynonymsPass` only when SearchKit is registered with
   `nowo_search_kit.synonyms.enabled` true and the host defines no alias; `conflict` with SearchKit `<1.8`.
 
+- **FR-SEARCH-005** (1.18) `search.fallback_locales` (default empty): the manual search looks in the request locale,
+  then in each fallback locale, with one hit per chapter and section; `ManualSearchChapters` returns the chapters as
+  `ManualSearchChapter` with the access rules applied once per chapter; `MultiLocaleManualCatalogInterface::allIn()` is
+  an optional catalog port that reads the manifest once for all locales. A locale that is not configured, or listed
+  twice, stops the container build.
+
+### Images and catalog reads (1.17, 1.19)
+
+- **FR-IMG-001** (1.17, 1.18) A chapter shown in a translation locale `L` uses `images/L/x` for `images/x` when that file
+  exists, else the shared image; route `nowo_manual_image_locale` serves it only to a reader who may open a chapter of
+  that locale that shows it, and a link out of `images/<locale>/` is refused.
+- **FR-CAT-003** (1.19) `ManualCatalog` keeps its read of the manifest per instance, checks the files it depended on at
+  every call (so a long-running worker never serves an old manifest or chapter) and implements `ResetInterface`.
+
+### Tests
+
+- **FR-TEST-001** The Vitest files `*.test.ts` under `src/Resources/assets` cover the browser behaviour; they are not
+  runtime code.
+
 ### Twig
 
 - **FR-TWIG-001** `ManualLinkExtension`: `manual_href()`, `manual_is_external()`, `nowo_manual_layout()`,
@@ -195,6 +214,11 @@ listed in "On this page", and translation commands skip it.
 
 - **FR-I18N-001** UI strings in 7 locales (`NowoManualKitBundle.*.yaml`, domain `NowoManualKitBundle`).
 
+### Requirements defined in feature specs
+
+- **FR-TREE-001 to FR-TREE-007** (sub-pages): [spec 002](../002-sub-pages/spec.md).
+- **FR-DEVICE-001 to FR-DEVICE-005** (device views): [spec 004](../004-device-views/spec.md).
+
 ## Key entities
 
 - **Manifest** (`manifest.yaml`): ordered chapter rows (`slug`, `file`, `include`, `group`, `audience`, `tags`,
@@ -219,7 +243,7 @@ listed in "On this page", and translation commands skip it.
 ## Success criteria
 
 - **SC-001** 100% PHP line coverage gate (`make release-check`), TypeScript coverage gate ≥ 90% (100% today).
-- **SC-002** Every production unit under `src/` (51: `find src -type f -not -name '*.test.ts' | wc -l`) is mapped in
+- **SC-002** Every file of `git ls-files src` (106: 98 production files and 8 test files) is mapped in
   [`code-inventory.md`](code-inventory.md); no `FR-SRC-*` placeholder.
 - **SC-003** Invalid configuration fails the container compile with a message naming the path (`BundleBootTest`,
   `ConfigurationTest`).
