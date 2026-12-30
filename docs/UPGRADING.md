@@ -177,8 +177,8 @@ composer update nowo-tech/manual-kit-bundle
 
   If you called `ManualSearchProvider::search(new SearchQuery(...))` directly for such a box, switch to
   `ManualSearch::search()`: a hand-built `SearchQuery` carries no synonym terms.
-- Beacon (spec 240 FR-037b): keep the header search on SearchKit's synonyms (Q4-1: built-in dictionary + Beacon
-  product terms); a Beacon manual search box gets the same synonyms through `ManualSearch` with no extra wiring.
+- The host application (spec 240 FR-037b): keep the header search on SearchKit's synonyms (Q4-1: built-in dictionary + the host application
+  product terms); a host application manual search box gets the same synonyms through `ManualSearch` with no extra wiring.
 
 ## To 1.14.1
 
@@ -476,7 +476,7 @@ First release — nothing to upgrade. Install it with [INSTALLATION.md](INSTALLA
 
 ### From an application-local manual
 
-Applications that served `docs/manual` with their own controller (the Symfony Beacon layout the bundle comes from) move
+Applications that served `docs/manual` with their own controller (the host application layout the bundle comes from) move
 to the bundle like this:
 
 1. Remove the local catalog, renderer, controller, Twig link extension and search provider; register the bundle and

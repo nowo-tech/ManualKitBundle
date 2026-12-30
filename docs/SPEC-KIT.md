@@ -200,11 +200,11 @@ Every Nowo bundle with Spec Kit must ship:
 
 ```bash
 # Production units = every file under src/ except the Vitest files (*.test.ts): PHP, Twig, translation YAML,
-# the TypeScript sources, the stylesheet and the Vite output public/js/manual-lightbox.js.
+# the TypeScript sources, the stylesheet and the three Vite outputs in public/js/.
 find src -type f -not -name '*.test.ts' | wc -l
 ```
 
-The **Total** row of the coverage summary in [`specs/001-baseline/code-inventory.md`](../specs/001-baseline/code-inventory.md) must match this count: **39** in **ManualKitBundle** (2026-10-29). The one build output, `Resources/public/js/manual-lightbox.js`, is listed under *Build outputs* as the product of `Resources/assets/src/manual-lightbox.ts`.
+The **Total** row of the coverage summary in [`specs/001-baseline/code-inventory.md`](../specs/001-baseline/code-inventory.md) is **106** (every file of `git ls-files src`). The command above counts the **98** production files in **ManualKitBundle**, without the 8 Vitest files. The three build outputs under `Resources/public/js/` are listed under *Build outputs* with their TypeScript sources.
 
 ---
 

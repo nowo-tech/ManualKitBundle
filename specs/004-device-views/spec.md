@@ -3,7 +3,7 @@
 **Feature Branch**: `feat/device-views`  
 **Created**: 2026-11-17  
 **Status**: Implemented (1.12.0, unreleased)  
-**Input**: symfony-beacon spec 231, owner decision D-20261117-21: the manual shows the desktop and the phone way of
+**Input**: host application spec 231, owner decision D-20261117-21: the manual shows the desktop and the phone way of
 doing something wherever they differ (filters as a bottom sheet, scrolling tab rows, the task drawer, kebab / long
 press instead of page actions and right-click menus). Most sections are the same on both.
 

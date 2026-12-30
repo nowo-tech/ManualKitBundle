@@ -105,7 +105,7 @@ listed in "On this page", and translation commands skip it.
 - **FR-SEARCH-001** `ManualSearchProvider` (registered only with SearchKit): chapters and sections the viewer may read.
 - **FR-SEARCH-002** `ManualSearchText`: case- and accent-insensitive all-words matcher; 1.15 `matchesAny()` /
   `words()` / `matchesWords()`: any of several alternatives, folded once per search.
-- **FR-SEARCH-003** (1.15, Beacon spec 240 FR-037b) Synonyms: `ManualSearchProvider` matches `SearchQuery::terms()`
+- **FR-SEARCH-003** (1.15, host application spec 240 FR-037b) Synonyms: `ManualSearchProvider` matches `SearchQuery::terms()`
   (SearchKit's alternatives); `ManualSearch` (no SearchKit needed) is the matching for the header group and for a
   host's own search box (`search()` adds `ManualSynonymsInterface` alternatives in the request locale, `find()` takes
   given ones, ≤ 25 texts), with `ManualSearchHit` / `ManualSearchResult`; access rules unchanged (root, audiences,

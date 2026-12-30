@@ -3,7 +3,7 @@
 **Feature Branch**: `feat/chapter-redirects`  
 **Created**: 2026-11-17  
 **Status**: Implemented (1.11.0, unreleased)  
-**Input**: symfony-beacon spec 231 block A, task T002 (manual restructure: about 64 chapters and 478 anchors move).
+**Input**: host application spec 231 block A, task T002 (manual restructure: about 64 chapters and 478 anchors move).
 Contract accepted as written, plus the coordinator's additions: internal targets only (no open redirect), validated at
 container build, cycles rejected, chains collapsed, map immutable per deploy (FrankenPHP worker, kernel reset false),
 standard and DDD hosts.
