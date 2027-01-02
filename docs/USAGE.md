@@ -20,6 +20,7 @@
 - [Machine translation](#machine-translation)
   - [Key, URL and timeouts from the database or your own store](#key-url-and-timeouts-from-the-database-or-your-own-store)
 - [Linking from the application](#linking-from-the-application)
+- [Section prefixes (link context)](#section-prefixes-link-context)
 - [Templates](#templates)
 - [Styling](#styling)
 - [Lightbox](#lightbox)
@@ -527,6 +528,51 @@ A chapter listed in the manifest opens in-app (when `in_app` is on); anything el
 request's firewall, else the default root. `manual_href()` opens in-app only the chapters of that root;
 `manual_index_path()` is the root's index (use it instead of `path('nowo_manual_index')` in templates shared by roots).
 
+## Section prefixes (link context)
+
+1.20. An application with several areas, each with its own side menu (`/dashboard`, `/customers`, `/developer`,
+`/organizations/{uuid}`), can serve the same manual under each area's prefix, so a reader who opens Help from an area
+stays in it. Import the routes once per prefix with a `_manual_link_context` default
+([CONFIGURATION](CONFIGURATION.md#link-context)); a host may import them as many times as it needs, each under its own
+prefix and `name_prefix`.
+
+On a page with a link context every link the bundle prints carries the prefix: links between chapters, images, the
+index, the navigation, previous / next, breadcrumbs, redirects and the anchor maps, and `manual_chapter_path()`,
+`manual_index_path()` and `manual_href()` in your templates. The chapter is rendered, and cached, once per context:
+a chapter opened under `/customers` never shows `/developer` links, and with a prefix such as
+`/organizations/{organization}` each organization has its own entry.
+
+The context is read per request. Your own code renders under one with the renderer port:
+
+```php
+use Nowo\ManualKitBundle\Render\LinkContextAwareManualRendererInterface;
+use Nowo\ManualKitBundle\Routing\ManualLinkContext;
+
+$rendered = $renderer->renderInContext($chapter, $reader, new ManualLinkContext('/customers'));
+```
+
+To compute the context yourself (from the area of the request, say), alias the port:
+
+```php
+use Nowo\ManualKitBundle\Routing\ManualLinkContext;
+use Nowo\ManualKitBundle\Routing\ManualLinkContextResolverInterface;
+use Symfony\Component\HttpFoundation\Request;
+
+final readonly class AreaLinkContextResolver implements ManualLinkContextResolverInterface
+{
+    public function linkContext(Request $request): ?ManualLinkContext
+    {
+        $area = $request->attributes->get('_area');
+
+        return is_string($area) ? new ManualLinkContext('/' . $area) : null;
+    }
+}
+```
+
+Keep it stateless (FrankenPHP worker mode): read everything from the request, and put the tenant of the request in
+the prefix whenever the links hold one. Links the same HTML carries elsewhere (search results, exports, e-mails) keep
+the original addresses: the search and the cache warmer render without a context.
+
 ## Templates
 
 - **Frame the default page in your layout:** `layout: 'base.html.twig'` (blocks `title`, `stylesheets`, `body`).
@@ -646,7 +692,8 @@ The list is already filtered by audience and by the host rule, in manual order p
 | Service | Use |
 | --- | --- |
 | `ManualCatalog` | `all(?locale)`, `visible(admin, ?locale)`, `find(slug, ?locale)`, `neighbours()`, `sourceHash()`. 1.19: the read of `manifest.yaml` is kept per instance and checked against the files on every call (manifest by stat and content hash, chapter and translation files, `include` folders by stat), so call it as often as you need: a kept `find()` costs about 0.2–0.5 ms with 118 chapters and 7 locales, a fresh read about 6 ms |
-| `ManualRenderer` | `render(ManualChapter, admin)` → `RenderedManualChapter` (`html`, `toc` with ids and tags); 1.13 `renderFor(ManualChapter, ManualReader)`; `audienceFiltered()`, `audiencesFiltered()` |
+| `ManualRenderer` | `render(ManualChapter, admin)` → `RenderedManualChapter` (`html`, `toc` with ids and tags); 1.13 `renderFor(ManualChapter, ManualReader)`; 1.20 `renderInContext(ManualChapter, ManualReader, ?ManualLinkContext)`; `audienceFiltered()`, `audiencesFiltered()` |
+| `Routing\ManualLinkContextResolverInterface` | 1.20: `linkContext(request)` → the `ManualLinkContext` (section prefix) of a request, or null |
 | `ManualAccess` | `canRead()`, `isAdmin()` with the configured roles |
 | `Audience\ManualReaderResolverInterface` | 1.13: `reader(ManualRoot)` → the `ManualReader` (root + audiences held) of the current user, or null |
 | `Audience\ManualAudiences` | 1.13: `names()`, `root(name)`, `defaultRoot()`, `canSee(chapter, reader)`, `belongsTo(chapter, root)` |

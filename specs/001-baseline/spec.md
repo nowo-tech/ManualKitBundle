@@ -197,6 +197,17 @@ listed in "On this page", and translation commands skip it.
   renderer renders for a reader; with `roots` configured a renderer that is not reader-aware fails the container build,
   and at runtime a 1.12-style renderer is only used in the default root.
 
+### Link context (1.20)
+
+- **FR-LINK-001** `ManualLinkContext`, `ManualLinkContextResolverInterface`, `RequestAttributeLinkContextResolver`,
+  `LinkContextAwareManualRendererInterface`: a host may mount the manual routes under several section prefixes. The
+  link context of a request (the `_manual_link_context` route default, `{name}` placeholders filled from the request's
+  own attributes, or the host's resolver) is a validated path prefix (at most 200 characters, 1 to 8 safe segments);
+  every link, image, redirect and anchor map of the page carries it, and the rendering cache key holds it, so no
+  section or tenant is served another one's rendering. Built per request, never kept in a service; without a context
+  the links and cache keys are those of 1.19. A renderer that is not link-context aware is refused for a page with a
+  context.
+
 ### Assets
 
 - **FR-ASSET-001** `public/css/manual.css`: manual layout, CSS custom properties `--nowo-manual-*`.
@@ -243,7 +254,7 @@ listed in "On this page", and translation commands skip it.
 ## Success criteria
 
 - **SC-001** 100% PHP line coverage gate (`make release-check`), TypeScript coverage gate ≥ 90% (100% today).
-- **SC-002** Every file of `git ls-files src` (106: 98 production files and 8 test files) is mapped in
+- **SC-002** Every file of `git ls-files src` (110: 102 production files and 8 test files) is mapped in
   [`code-inventory.md`](code-inventory.md); no `FR-SRC-*` placeholder.
 - **SC-003** Invalid configuration fails the container compile with a message naming the path (`BundleBootTest`,
   `ConfigurationTest`).

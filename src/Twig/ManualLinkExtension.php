@@ -11,15 +11,19 @@ use Nowo\ManualKitBundle\Audience\ManualRootResolver;
 use Nowo\ManualKitBundle\Catalog\ManualCatalogInterface;
 use Nowo\ManualKitBundle\DependencyInjection\Configuration;
 use Nowo\ManualKitBundle\Model\ManualChapter;
+use Nowo\ManualKitBundle\Routing\ManualLinkContext;
+use Nowo\ManualKitBundle\Routing\ManualLinkContextResolverInterface;
 use Nowo\ManualKitBundle\Routing\ManualRoutes;
 use Override;
 use Symfony\Component\Asset\Packages;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Twig\Environment;
 use Twig\Extension\AbstractExtension;
 use Twig\TwigFunction;
 
+use function array_key_exists;
 use function is_callable;
 use function is_string;
 
@@ -35,6 +39,9 @@ use function is_string;
  * 1.13: links are built in a manual root — the page's `manual_root` variable (set by the chapter pages), else the root
  * of the request ({@see ManualRootResolver}: its firewall's), else the default one. `manual_index_path()` is the root's
  * index; `manual_href()` only opens chapters of that root in the app (the published copy otherwise).
+ *
+ * 1.20: the links carry the page's link context ({@see ManualLinkContext}) — its `manual_link_context` variable (set by
+ * the chapter pages, null for none), else the request's ({@see ManualLinkContextResolverInterface}), else none.
  *
  * @author Héctor Franco Aceituno <hectorfranco@nowo.tech>
  * @copyright 2026 Nowo.tech
@@ -58,6 +65,7 @@ final class ManualLinkExtension extends AbstractExtension
         private readonly ?RequestStack $requests = null,
         private readonly ManualAudiences $audiences = new ManualAudiences(),
         private readonly ManualRootResolver $roots = new ManualRootResolver(),
+        private readonly ?ManualLinkContextResolverInterface $linkContexts = null,
     ) {
     }
 
@@ -68,10 +76,10 @@ final class ManualLinkExtension extends AbstractExtension
     public function getFunctions(): array
     {
         return [
-            new TwigFunction('manual_href', fn (array $context, string $doc): string => $this->href($doc, $this->contextRoot($context)), ['needs_context' => true]),
+            new TwigFunction('manual_href', fn (array $context, string $doc): string => $this->href($doc, $this->contextRoot($context), $this->contextLinks($context)), ['needs_context' => true]),
             new TwigFunction('manual_is_external', fn (array $context, string $doc): bool => $this->isExternal($doc, $this->contextRoot($context)), ['needs_context' => true]),
-            new TwigFunction('manual_chapter_path', fn (array $context, ManualChapter $chapter): string => $this->chapterPath($chapter, $this->contextRoot($context)), ['needs_context' => true]),
-            new TwigFunction('manual_index_path', fn (array $context): string => $this->indexPath($this->contextRoot($context)), ['needs_context' => true]),
+            new TwigFunction('manual_chapter_path', fn (array $context, ManualChapter $chapter): string => $this->chapterPath($chapter, $this->contextRoot($context), $this->contextLinks($context)), ['needs_context' => true]),
+            new TwigFunction('manual_index_path', fn (array $context): string => $this->indexPath($this->contextRoot($context), $this->contextLinks($context)), ['needs_context' => true]),
             new TwigFunction('nowo_manual_breadcrumbs_template', self::breadcrumbsTemplate(...), ['needs_environment' => true]),
             new TwigFunction('nowo_manual_layout', fn (): string => $this->layout),
             new TwigFunction('nowo_manual_asset', $this->asset(...)),
@@ -96,20 +104,20 @@ final class ManualLinkExtension extends AbstractExtension
     /**
      * 1.6: the URL of a chapter by its place in the tree (`/manual/guide/install` for a child; the index for the home
      * page) — what templates print instead of `path('nowo_manual_chapter', {chapter: …})`. 1.13: in a manual root
-     * (null: the request's).
+     * (null: the request's). 1.20: under a link context (null: none).
      */
-    public function chapterPath(ManualChapter $chapter, ?ManualRoot $root = null): string
+    public function chapterPath(ManualChapter $chapter, ?ManualRoot $root = null, ?ManualLinkContext $links = null): string
     {
-        return ManualRoutes::generate($this->urls, $chapter, [], $root ?? $this->currentRoot());
+        return ManualRoutes::generate($this->urls, $chapter, [], $root ?? $this->currentRoot(), $links);
     }
 
     /**
      * 1.13: the URL of a manual root's index (null: the request's root) — what templates print instead of
-     * `path('nowo_manual_index')`.
+     * `path('nowo_manual_index')`. 1.20: under a link context (null: none).
      */
-    public function indexPath(?ManualRoot $root = null): string
+    public function indexPath(?ManualRoot $root = null, ?ManualLinkContext $links = null): string
     {
-        return $this->urls->generate(($root ?? $this->currentRoot())->routeName(ManualRoutes::INDEX));
+        return ManualRoutes::url($this->urls, ($root ?? $this->currentRoot())->routeName(ManualRoutes::INDEX), [], $links);
     }
 
     /**
@@ -128,9 +136,9 @@ final class ManualLinkExtension extends AbstractExtension
     /**
      * Returns the in-app URL of a manual document link, or the external docs URL when it is not served in the app.
      */
-    public function href(string $doc, ?ManualRoot $root = null): string
+    public function href(string $doc, ?ManualRoot $root = null, ?ManualLinkContext $links = null): string
     {
-        return $this->inAppPath($doc, $root ?? $this->currentRoot()) ?? $this->docsUrl . $doc;
+        return $this->inAppPath($doc, $root ?? $this->currentRoot(), $links) ?? $this->docsUrl . $doc;
     }
 
     /**
@@ -154,6 +162,24 @@ final class ManualLinkExtension extends AbstractExtension
     }
 
     /**
+     * 1.20: the page's `manual_link_context` variable when the page sets it (chapter pages; null: none), else the link
+     * context of the current request. Read per call (no memo).
+     *
+     * @param array<string, mixed> $context
+     */
+    private function contextLinks(array $context): ?ManualLinkContext
+    {
+        if (array_key_exists('manual_link_context', $context)) {
+            $links = $context['manual_link_context'];
+
+            return $links instanceof ManualLinkContext ? $links : null;
+        }
+        $request = $this->requests?->getCurrentRequest();
+
+        return $request instanceof Request ? $this->linkContexts?->linkContext($request) : null;
+    }
+
+    /**
      * 1.13: the root of the current request (its firewall's), else the default root. Read per call (no memo).
      */
     private function currentRoot(): ManualRoot
@@ -161,7 +187,7 @@ final class ManualLinkExtension extends AbstractExtension
         return $this->roots->resolve($this->requests?->getCurrentRequest()) ?? $this->audiences->defaultRoot();
     }
 
-    private function inAppPath(string $doc, ManualRoot $root): ?string
+    private function inAppPath(string $doc, ManualRoot $root, ?ManualLinkContext $links = null): ?string
     {
         // 1.6: `manual/guide/install.md` (the file of a nested chapter, up to two folders down) too.
         if (!$this->inApp || preg_match('/^manual\/((?:[A-Za-z0-9-]+\/){0,2})([A-Za-z0-9-]+)\.md(#[A-Za-z0-9_-]*)?$/', $doc, $match) !== 1) {
@@ -172,6 +198,6 @@ final class ManualLinkExtension extends AbstractExtension
             return null;
         }
 
-        return ManualRoutes::generate($this->urls, $chapter, [], $root) . ($match[3] ?? '');
+        return ManualRoutes::generate($this->urls, $chapter, [], $root, $links) . ($match[3] ?? '');
     }
 }

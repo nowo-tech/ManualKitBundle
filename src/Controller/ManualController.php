@@ -23,6 +23,8 @@ use Nowo\ManualKitBundle\Render\ManualRenderer;
 use Nowo\ManualKitBundle\Render\ManualRendererInterface;
 use Nowo\ManualKitBundle\Render\ReaderAwareManualRendererInterface;
 use Nowo\ManualKitBundle\Render\ReaderRendering;
+use Nowo\ManualKitBundle\Routing\ManualLinkContext;
+use Nowo\ManualKitBundle\Routing\ManualLinkContextResolverInterface;
 use Nowo\ManualKitBundle\Routing\ManualRoutes;
 use Nowo\ManualKitBundle\Security\ManualAccessInterface;
 use Nowo\ManualKitBundle\Security\ReadableChapters;
@@ -75,6 +77,9 @@ use const ENT_QUOTES;
  * or that belongs to another root, is the same 404 as an unknown slug; the navigation, previous / next, sub-pages,
  * links, images and anchor maps only ever hold chapters the reader may open, with the routes of the request's root.
  *
+ * 1.20: a request with a link context ({@see ManualLinkContextResolverInterface}: the section prefix a host mounts the
+ * manual under) gets every link, image, redirect and anchor map under that prefix, from a rendering of its own.
+ *
  * @author Héctor Franco Aceituno <hectorfranco@nowo.tech>
  * @copyright 2026 Nowo.tech
  */
@@ -94,6 +99,7 @@ final readonly class ManualController
      * @param ManualReaderResolverInterface|null $readers 1.13: the reader of a root (null: from `$access` alone —
      *                                                    `member` and `admin` of the default root)
      * @param ManualRootResolver $roots 1.13: the root of a request
+     * @param ManualLinkContextResolverInterface|null $linkContexts 1.20: the link context of a request (null: none)
      */
     public function __construct(
         private ManualCatalogInterface $catalog,
@@ -108,6 +114,7 @@ final readonly class ManualController
         private ManualAudiences $audiences = new ManualAudiences(),
         private ?ManualReaderResolverInterface $readers = null,
         private ManualRootResolver $roots = new ManualRootResolver(),
+        private ?ManualLinkContextResolverInterface $linkContexts = null,
     ) {
     }
 
@@ -119,7 +126,7 @@ final readonly class ManualController
     {
         $reader = $this->reader($request);
 
-        return $this->page($request, $this->readable($this->catalog->find($this->root($reader)->home, $request->getLocale()), $reader), $reader);
+        return $this->page($request, $this->readable($this->catalog->find($this->root($reader)->home, $request->getLocale()), $reader), $reader, $this->links($request));
     }
 
     /** Links written for GitHub (`04-projects.md#filters`) keep working: the `.md` form redirects. */
@@ -127,13 +134,14 @@ final readonly class ManualController
     public function markdownAlias(Request $request, string $chapter): RedirectResponse
     {
         $reader = $this->reader($request);
+        $links  = $this->links($request);
         $found  = $this->catalog->find($chapter);
         if (!$found instanceof ManualChapter) {
             // 1.11: `old-slug.md` of a chapter that moved goes straight to its new place (one hop).
-            return $this->moved($chapter, null, $reader);
+            return $this->moved($chapter, null, $reader, $links);
         }
 
-        return $this->permanent($this->path($this->readable($found, $reader), $reader));
+        return $this->permanent($this->path($this->readable($found, $reader), $reader, $links));
     }
 
     /** 1.6: `guide/install.md` (a link written for GitHub inside a sub-folder) redirects to the child chapter. */
@@ -141,9 +149,10 @@ final readonly class ManualController
     public function childMarkdownAlias(Request $request, string $parent, string $chapter): RedirectResponse
     {
         $reader = $this->reader($request);
-        $found  = $this->nested($chapter, [$parent], null, $reader);
+        $links  = $this->links($request);
+        $found  = $this->nested($chapter, [$parent], null, $reader, $links);
 
-        return $found instanceof ManualChapter ? $this->permanent($this->path($found, $reader)) : $found;
+        return $found instanceof ManualChapter ? $this->permanent($this->path($found, $reader, $links)) : $found;
     }
 
     /** 1.6: `guide/install/docker.md` redirects to the grandchild chapter. */
@@ -151,9 +160,10 @@ final readonly class ManualController
     public function grandchildMarkdownAlias(Request $request, string $grandparent, string $parent, string $chapter): RedirectResponse
     {
         $reader = $this->reader($request);
-        $found  = $this->nested($chapter, [$grandparent, $parent], null, $reader);
+        $links  = $this->links($request);
+        $found  = $this->nested($chapter, [$grandparent, $parent], null, $reader, $links);
 
-        return $found instanceof ManualChapter ? $this->permanent($this->path($found, $reader)) : $found;
+        return $found instanceof ManualChapter ? $this->permanent($this->path($found, $reader, $links)) : $found;
     }
 
     /**
@@ -165,7 +175,7 @@ final readonly class ManualController
     {
         $reader = $this->reader($request);
         $path   = $this->confinedImage(basename($file));
-        if ($path === null || !$this->imageReadable(basename($file), $request->getLocale(), $reader)) {
+        if ($path === null || !$this->imageReadable(basename($file), $request->getLocale(), $reader, $this->links($request))) {
             throw new NotFoundHttpException();
         }
 
@@ -184,7 +194,7 @@ final readonly class ManualController
             throw new NotFoundHttpException();
         }
         $path = $this->confinedImage(basename($file), $locale);
-        if ($path === null || !$this->imageReadable(basename($file), $locale, $reader, $locale)) {
+        if ($path === null || !$this->imageReadable(basename($file), $locale, $reader, $this->links($request), $locale)) {
             throw new NotFoundHttpException();
         }
 
@@ -198,9 +208,10 @@ final readonly class ManualController
     public function chapter(Request $request, string $chapter): Response
     {
         $reader = $this->reader($request);
+        $links  = $this->links($request);
         $found  = $this->catalog->find($chapter, $request->getLocale());
         if (!$found instanceof ManualChapter) {
-            return $this->moved($chapter, $request->getLocale(), $reader);
+            return $this->moved($chapter, $request->getLocale(), $reader, $links);
         }
         $found = $this->readable($found, $reader);
         if (ManualRoutes::isHome($found, $this->root($reader))) {
@@ -208,10 +219,10 @@ final readonly class ManualController
         }
         if ($found->ancestors !== []) {
             // 1.6: a nested chapter lives under its parents; a link built from the slug alone still reaches it.
-            return $this->permanent($this->path($found, $reader));
+            return $this->permanent($this->path($found, $reader, $links));
         }
 
-        return $this->page($request, $found, $reader);
+        return $this->page($request, $found, $reader, $links);
     }
 
     /**
@@ -221,9 +232,10 @@ final readonly class ManualController
     public function child(Request $request, string $parent, string $chapter): Response
     {
         $reader = $this->reader($request);
-        $found  = $this->nested($chapter, [$parent], $request->getLocale(), $reader);
+        $links  = $this->links($request);
+        $found  = $this->nested($chapter, [$parent], $request->getLocale(), $reader, $links);
 
-        return $found instanceof ManualChapter ? $this->page($request, $found, $reader) : $found;
+        return $found instanceof ManualChapter ? $this->page($request, $found, $reader, $links) : $found;
     }
 
     /**
@@ -233,9 +245,10 @@ final readonly class ManualController
     public function grandchild(Request $request, string $grandparent, string $parent, string $chapter): Response
     {
         $reader = $this->reader($request);
-        $found  = $this->nested($chapter, [$grandparent, $parent], $request->getLocale(), $reader);
+        $links  = $this->links($request);
+        $found  = $this->nested($chapter, [$grandparent, $parent], $request->getLocale(), $reader, $links);
 
-        return $found instanceof ManualChapter ? $this->page($request, $found, $reader) : $found;
+        return $found instanceof ManualChapter ? $this->page($request, $found, $reader, $links) : $found;
     }
 
     /**
@@ -245,17 +258,17 @@ final readonly class ManualController
      *
      * @param list<string> $ancestors
      */
-    private function nested(string $slug, array $ancestors, ?string $locale, ManualReader $reader): ManualChapter|RedirectResponse
+    private function nested(string $slug, array $ancestors, ?string $locale, ManualReader $reader, ?ManualLinkContext $links): ManualChapter|RedirectResponse
     {
         $chapter = $this->catalog->find($slug, $locale);
         if (!$chapter instanceof ManualChapter) {
-            return $this->moved($slug, $locale, $reader);
+            return $this->moved($slug, $locale, $reader, $links);
         }
         $found = $this->readable($chapter, $reader);
         if ($found->ancestors !== $ancestors) {
             foreach ($ancestors as $ancestor) {
                 if ($this->redirects->chapterTarget($ancestor) instanceof RedirectTarget && !$this->catalog->find($ancestor) instanceof ManualChapter) {
-                    return $this->permanent($this->path($found, $reader));
+                    return $this->permanent($this->path($found, $reader, $links));
                 }
             }
 
@@ -270,7 +283,7 @@ final readonly class ManualController
      * keeps `_locale`). The target goes through the same checks as a request for it, before the redirect: a reader
      * who may not open it gets its 404. A slug that is neither a chapter nor redirected is a 404 too.
      */
-    private function moved(string $slug, ?string $locale, ManualReader $reader): RedirectResponse
+    private function moved(string $slug, ?string $locale, ManualReader $reader, ?ManualLinkContext $links): RedirectResponse
     {
         $target = $this->redirects->chapterTarget($slug);
         if (!$target instanceof RedirectTarget) {
@@ -283,11 +296,11 @@ final readonly class ManualController
             $target = RedirectTarget::fromString($walked);
         }
         $chapter = $this->readable($this->catalog->find($target->slug, $locale), $reader);
-        $url     = $this->path($chapter, $reader);
+        $url     = $this->path($chapter, $reader, $links);
         if (!$stopped && $this->redirects->hasMovedAnchors($slug)) {
             // The browser keeps the reader's #fragment (no fragment in Location); js/manual-anchors.js maps it.
             $url .= '?' . http_build_query([self::MOVED_FROM => $slug]);
-        } elseif ($target->anchor !== null && $this->hasAnchor($this->render($chapter, $reader), $target->anchor)) {
+        } elseif ($target->anchor !== null && $this->hasAnchor($this->render($chapter, $reader, $links), $target->anchor)) {
             // Only an anchor the reader's rendering has: the id of an admin block never reaches a member.
             $url .= '#' . rawurlencode($target->anchor);
         }
@@ -321,12 +334,12 @@ final readonly class ManualController
      *
      * @return array{moved?: array<string, string>, own?: array<string, string>}
      */
-    private function anchorRedirects(Request $request, RenderedManualChapter $rendered, ManualReader $reader): array
+    private function anchorRedirects(Request $request, RenderedManualChapter $rendered, ManualReader $reader, ?ManualLinkContext $links): array
     {
         $chapter = $rendered->chapter;
         $from    = $request->query->all()[self::MOVED_FROM] ?? null;
-        $moved   = is_string($from) && preg_match(ManualCatalog::SLUG, $from) === 1 ? $this->anchorUrls($this->redirects->movedAnchors($chapter->slug, $from), $rendered, $reader, $request->getLocale()) : [];
-        $own     = $this->anchorUrls($this->redirects->ownAnchors($chapter->slug), $rendered, $reader, $request->getLocale());
+        $moved   = is_string($from) && preg_match(ManualCatalog::SLUG, $from) === 1 ? $this->anchorUrls($this->redirects->movedAnchors($chapter->slug, $from), $rendered, $reader, $request->getLocale(), $links) : [];
+        $own     = $this->anchorUrls($this->redirects->ownAnchors($chapter->slug), $rendered, $reader, $request->getLocale(), $links);
 
         return $moved === [] && $own === [] ? [] : ['moved' => $moved, 'own' => $own];
     }
@@ -336,7 +349,7 @@ final readonly class ManualController
      *
      * @return array<string, string>
      */
-    private function anchorUrls(array $targets, RenderedManualChapter $current, ManualReader $reader, string $locale): array
+    private function anchorUrls(array $targets, RenderedManualChapter $current, ManualReader $reader, string $locale, ?ManualLinkContext $links): array
     {
         $urls = [];
         foreach ($targets as $anchor => $target) {
@@ -344,9 +357,9 @@ final readonly class ManualController
             if (!$chapter instanceof ManualChapter || !$this->canOpen($chapter, $reader)) {
                 continue;
             }
-            $url = $this->path($chapter, $reader);
+            $url = $this->path($chapter, $reader, $links);
             if ($target->anchor !== null) {
-                if (!$this->hasAnchor($chapter === $current->chapter ? $current : $this->render($chapter, $reader), $target->anchor)) {
+                if (!$this->hasAnchor($chapter === $current->chapter ? $current : $this->render($chapter, $reader, $links), $target->anchor)) {
                     continue;
                 }
                 $url .= '#' . rawurlencode($target->anchor);
@@ -360,14 +373,14 @@ final readonly class ManualController
         return $urls;
     }
 
-    private function page(Request $request, ManualChapter $chapter, ManualReader $reader): Response
+    private function page(Request $request, ManualChapter $chapter, ManualReader $reader, ?ManualLinkContext $links): Response
     {
         $locale = $request->getLocale();
         // 1.13: the chapters of the request's root the reader may see by audience; 1.9: then the host's per-chapter
         // rule (ManualAccessInterface::canReadChapter).
         $chapters          = $this->readableChapters($locale, $reader);
         [$previous, $next] = $this->neighbours($chapter, $chapters);
-        $rendered          = $this->render($chapter, $reader);
+        $rendered          = $this->render($chapter, $reader, $links);
 
         return new Response($this->twig->render($this->template, [
             'rendered' => $rendered,
@@ -380,11 +393,13 @@ final readonly class ManualController
             'ancestors' => $this->catalog->ancestors($chapter, $locale),
             'children'  => array_values(array_filter($chapters, static fn (ManualChapter $candidate): bool => $candidate->parent() === $chapter->slug)),
             // 1.11: the anchors that moved, for js/manual-anchors.js (empty: no script, no attribute).
-            'anchor_redirects' => $this->anchorRedirects($request, $rendered, $reader),
+            'anchor_redirects' => $this->anchorRedirects($request, $rendered, $reader, $links),
             // 1.12: the Desktop / Phone switch (null: none — device views off or no device content).
             'device_views' => $this->deviceViews($request, $rendered),
             // 1.13: the manual root of the page (its routes: manual_chapter_path(), manual_index_path()).
             'manual_root' => $this->root($reader),
+            // 1.20: the link context of the page (null: none), the prefix of the same functions' links.
+            'manual_link_context' => $links,
         ]));
     }
 
@@ -405,17 +420,17 @@ final readonly class ManualController
      * 1.13: the chapter rendered for the reader — through {@see ReaderAwareManualRendererInterface} when the aliased
      * renderer implements it, else the 1.12 call (`admin` held or not), never for another root.
      */
-    private function render(ManualChapter $chapter, ManualReader $reader): RenderedManualChapter
+    private function render(ManualChapter $chapter, ManualReader $reader, ?ManualLinkContext $links): RenderedManualChapter
     {
-        return ReaderRendering::render($this->renderer, $chapter, $reader);
+        return ReaderRendering::render($this->renderer, $chapter, $reader, $links);
     }
 
     /**
      * 1.13: the URL of a chapter in the reader's root.
      */
-    private function path(ManualChapter $chapter, ManualReader $reader): string
+    private function path(ManualChapter $chapter, ManualReader $reader, ?ManualLinkContext $links): string
     {
-        return ManualRoutes::generate($this->urls, $chapter, [], $this->root($reader));
+        return ManualRoutes::generate($this->urls, $chapter, [], $this->root($reader), $links);
     }
 
     /**
@@ -547,7 +562,7 @@ final readonly class ManualController
      * Whether a member's chapters show this image: screenshots of the administrators' chapters and blocks stay with
      * them. The member renderings are cached, so this costs a lookup per chapter.
      */
-    private function imageReadable(string $file, string $locale, ManualReader $reader, ?string $folder = null): bool
+    private function imageReadable(string $file, string $locale, ManualReader $reader, ?ManualLinkContext $links, ?string $folder = null): bool
     {
         $root     = $this->root($reader);
         $readable = $this->readableChapters($locale, $reader);
@@ -557,16 +572,23 @@ final readonly class ManualController
         }
 
         // Audit KN-M-L1: only images shown in a chapter the viewer may open, rendered for their audience and root.
-        $src = '"' . ($folder === null
-            ? $this->urls->generate($root->routeName(ManualRenderer::IMAGE_ROUTE), ['file' => $file])
-            : $this->urls->generate($root->routeName(ManualRenderer::IMAGE_LOCALE_ROUTE), ['locale' => $folder, 'file' => $file])) . '"';
+        // 1.20: under the request's link context, as the renderer wrote it in that context's chapters.
+        $src = '"' . ManualRenderer::imageSrc($this->urls, $root, $folder, $file, $links) . '"';
         foreach ($readable as $chapter) {
-            if (str_contains($this->render($chapter, $reader)->html, $src)) {
+            if (str_contains($this->render($chapter, $reader, $links)->html, $src)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * 1.20: the link context of the request (null without a resolver or when it has none). Read per request, never kept.
+     */
+    private function links(Request $request): ?ManualLinkContext
+    {
+        return $this->linkContexts?->linkContext($request);
     }
 
     /**

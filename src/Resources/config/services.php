@@ -20,7 +20,9 @@ use Nowo\ManualKitBundle\Redirect\ChapterRedirectsInterface;
 use Nowo\ManualKitBundle\Render\DeviceViews;
 use Nowo\ManualKitBundle\Render\ManualRenderer;
 use Nowo\ManualKitBundle\Render\ManualRendererInterface;
+use Nowo\ManualKitBundle\Routing\ManualLinkContextResolverInterface;
 use Nowo\ManualKitBundle\Routing\ManualRouteLoader;
+use Nowo\ManualKitBundle\Routing\RequestAttributeLinkContextResolver;
 use Nowo\ManualKitBundle\Search\ManualSearch;
 use Nowo\ManualKitBundle\Search\ManualSearchChapters;
 use Nowo\ManualKitBundle\Search\ManualSearchProvider;
@@ -89,6 +91,9 @@ return static function (ContainerConfigurator $container): void {
     $services->alias(ManualReaderResolverInterface::class, ManualReaderResolver::class);
     $services->set(ManualRootResolver::class)
         ->arg('$security', service('security.helper')->nullOnInvalid());
+    // 1.20: the link context of a request (the `_manual_link_context` route default); alias the port to compute it.
+    $services->set(RequestAttributeLinkContextResolver::class);
+    $services->alias(ManualLinkContextResolverInterface::class, RequestAttributeLinkContextResolver::class);
     // 1.13: `type: nowo_manual` route imports (one per root).
     $services->set(ManualRouteLoader::class)
         ->autoconfigure(false)
@@ -109,14 +114,16 @@ return static function (ContainerConfigurator $container): void {
         ->public()
         ->arg('$template', param('nowo_manual_kit.template'))
         ->arg('$groups', param('nowo_manual_kit.groups'))
-        ->arg('$devices', service(DeviceViews::class));
+        ->arg('$devices', service(DeviceViews::class))
+        ->arg('$linkContexts', service(ManualLinkContextResolverInterface::class));
 
     $services->set(ManualLinkExtension::class)
         ->arg('$docsUrl', param('nowo_manual_kit.docs_url'))
         ->arg('$inApp', param('nowo_manual_kit.in_app'))
         ->arg('$layout', param('nowo_manual_kit.layout'))
         ->arg('$packages', service('assets.packages')->nullOnInvalid())
-        ->arg('$standaloneLightbox', param('nowo_manual_kit.standalone_lightbox'));
+        ->arg('$standaloneLightbox', param('nowo_manual_kit.standalone_lightbox'))
+        ->arg('$linkContexts', service(ManualLinkContextResolverInterface::class));
 
     $services->set(TranslationAudit::class);
     $services->set(CheckTranslationsCommand::class);

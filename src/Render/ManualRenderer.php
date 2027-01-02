@@ -24,6 +24,7 @@ use Nowo\ManualKitBundle\Catalog\ManualCatalog;
 use Nowo\ManualKitBundle\Catalog\ManualCatalogInterface;
 use Nowo\ManualKitBundle\Model\ManualChapter;
 use Nowo\ManualKitBundle\Model\RenderedManualChapter;
+use Nowo\ManualKitBundle\Routing\ManualLinkContext;
 use Nowo\ManualKitBundle\Routing\ManualRoutes;
 use Nowo\ManualKitBundle\Search\ManualSearchText;
 use Symfony\Component\HtmlSanitizer\HtmlSanitizer;
@@ -67,12 +68,13 @@ use const PREG_SET_ORDER;
  * wrappers, an image with a phone companion (`x.phone.webp`) gets a phone twin, and the TOC entries of a device block
  * carry its `device`. Disabled, the output is the 1.11 one byte for byte.
  *
- * Cached per chapter, audience, locale and file version.
+ * Cached per chapter, audience, locale and file version (1.20: and link context, when the page has one —
+ * {@see ManualLinkContext}; without one the key is the 1.19 one).
  *
  * @author Héctor Franco Aceituno <hectorfranco@nowo.tech>
  * @copyright 2026 Nowo.tech
  */
-final readonly class ManualRenderer implements ReaderAwareManualRendererInterface
+final readonly class ManualRenderer implements LinkContextAwareManualRendererInterface
 {
     /** `<!-- audience: admin -->…<!-- /audience -->` (administrators only) or `audience: github` (repository readers only). */
     private const string AUDIENCE = 'audience';
@@ -123,6 +125,15 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
      */
     public function renderFor(ManualChapter $chapter, ManualReader $reader): RenderedManualChapter
     {
+        return $this->renderInContext($chapter, $reader, null);
+    }
+
+    /**
+     * 1.20: renders a chapter for one reader under a link context: its links carry the context's prefix, and the
+     * cache key holds it (null: the 1.19 key and links, byte for byte).
+     */
+    public function renderInContext(ManualChapter $chapter, ManualReader $reader, ?ManualLinkContext $links): RenderedManualChapter
+    {
         // A host catalog (ManualCatalogInterface) may serve chapters without a manifest.yaml in its directory.
         $manifest = $this->catalog->directory() . '/' . ManualCatalog::MANIFEST;
         $images   = $this->catalog->directory() . '/images';
@@ -131,7 +142,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
         $localized = $this->localeDirectory($chapter->locale);
         $recent    = ($this->devices->enabled && is_dir($images) && filemtime($images) >= time() - 1)
             || ($localized !== null && is_dir($localized) && filemtime($localized) >= time() - 1);
-        $key = 'nowo_manual.' . hash('xxh128', implode('|', [
+        $parts = [
             self::VERSION,
             $chapter->slug,
             $chapter->locale,
@@ -144,13 +155,19 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
             $this->urls->getContext()->getBaseUrl(),
             $localized === null ? 'no-locale-images' : (is_dir($localized) ? 'locale-images' . filemtime($localized) : 'no-locale-images'),
             $this->devices->enabled ? 'devices' . $this->devices->imageSuffix . '|' . (is_dir($images) ? (string) filemtime($images) : 'no-images') : 'no-devices',
-        ]));
+        ];
+        // 1.20: the context only when there is one, so the keys of the pages without one stay those of 1.19. Its
+        // prefix may hold a tenant segment taken from the URL, so that key is a collision-resistant hash (SHA-256,
+        // 192 bits kept): no prefix can be crafted to land on another tenant's entry.
+        $key = $links instanceof ManualLinkContext
+            ? 'nowo_manual.' . substr(hash('sha256', implode('|', [...$parts, $links->key()])), 0, 48)
+            : 'nowo_manual.' . hash('xxh128', implode('|', $parts));
 
         // @igor-ignore - the cache calls the closure synchronously; nothing outlives this call
-        return $this->cache->get($key, function (ItemInterface $item) use ($chapter, $reader, $recent): RenderedManualChapter {
+        return $this->cache->get($key, function (ItemInterface $item) use ($chapter, $reader, $recent, $links): RenderedManualChapter {
             $item->expiresAfter($recent ? 2 : 86400);
 
-            return $this->build($chapter, $reader);
+            return $this->build($chapter, $reader, $links);
         });
     }
 
@@ -202,7 +219,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
         return $kept;
     }
 
-    private function build(ManualChapter $chapter, ManualReader $reader): RenderedManualChapter
+    private function build(ManualChapter $chapter, ManualReader $reader, ?ManualLinkContext $links): RenderedManualChapter
     {
         $root     = $this->audiences->root($reader->root) ?? $this->audiences->defaultRoot();
         $visible  = [];
@@ -242,8 +259,8 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
         $environment->addExtension(new AttributesExtension());
         /** @var ArrayObject<string, array{0: string|null, 1: string}> $images 1.12: the `src` of each manual image → its file */
         $images = new ArrayObject();
-        $environment->addEventListener(DocumentParsedEvent::class, function (DocumentParsedEvent $event) use ($visible, $chapter, $chapters, $files, $images, $root): void {
-            $this->rewrite($event, new LinkContext($visible, $chapters, $files, $chapter, $root), $images);
+        $environment->addEventListener(DocumentParsedEvent::class, function (DocumentParsedEvent $event) use ($visible, $chapter, $chapters, $files, $images, $root, $links): void {
+            $this->rewrite($event, new LinkContext($visible, $chapters, $files, $chapter, $root, $links), $images);
         }, -10);
 
         $markdown = self::audiencesFiltered((string) file_get_contents($chapter->path), $reader->audiences, $this->audiences->isWhole($reader));
@@ -254,7 +271,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
         if ($token !== null) {
             $markdown = DeviceBlocks::mark($markdown, $token);
         }
-        [$html, $devices, $views] = $this->document($this->sanitizer()->sanitize((string) new MarkdownConverter($environment)->convert($markdown)), $token, $images, $root);
+        [$html, $devices, $views] = $this->document($this->sanitizer()->sanitize((string) new MarkdownConverter($environment)->convert($markdown)), $token, $images, $root, $links);
 
         return new RenderedManualChapter($chapter, $html, $this->toc($html, $this->sectionTags($markdown), $chapter->tocDepth, $devices), $views);
     }
@@ -267,7 +284,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
         // Collected first: unlinking detaches nodes, which would break a live walk.
         foreach (iterator_to_array($event->getDocument()->iterator(), false) as $node) {
             if ($node instanceof Image) {
-                $this->image($node, $images, $context->root, $context->chapter);
+                $this->image($node, $images, $context->root, $context->chapter, $context->links);
 
                 continue;
             }
@@ -280,13 +297,13 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
     /**
      * @param ArrayObject<string, array{0: string|null, 1: string}> $images
      */
-    private function image(Image $node, ArrayObject $images, ManualRoot $root, ManualChapter $chapter): void
+    private function image(Image $node, ArrayObject $images, ManualRoot $root, ManualChapter $chapter, ?ManualLinkContext $links): void
     {
         $file = $this->imageFile($node->getUrl());
         if ($file !== null) {
             // 1.17: a translated chapter shows `images/<locale>/x.webp` when it exists, else the shared `images/x.webp`.
             $locale = $this->localizedFolder($chapter->locale, $file);
-            $src    = $this->imageUrl($root, $locale, $file);
+            $src    = $this->imageUrl($root, $locale, $file, $links);
             $node->setUrl($src);
             $images[$src] = [$locale, $file];
             $size         = $this->imageSize($file, $locale);
@@ -339,7 +356,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
 
                 return;
             }
-            $node->setUrl(ManualRoutes::generate($this->urls, $context->chapters[$slug], [], $context->root) . $fragment);
+            $node->setUrl(ManualRoutes::generate($this->urls, $context->chapters[$slug], [], $context->root, $context->links) . $fragment);
 
             return;
         }
@@ -403,7 +420,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
      *                                                                  each heading id inside a device block; whether
      *                                                                  the chapter has device content
      */
-    private function document(string $html, ?string $token, ArrayObject $images, ManualRoot $root): array
+    private function document(string $html, ?string $token, ArrayObject $images, ManualRoot $root, ?ManualLinkContext $links): array
     {
         if ($token === null && !str_contains($html, '<img') && !str_contains($html, '<a id=')) {
             return [$html, null, false];
@@ -415,7 +432,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
         $views   = false;
         if ($token !== null) {
             $devices = DeviceBlocks::wrap($body, $token);
-            $this->companions($body, $images, $root);
+            $this->companions($body, $images, $root, $links);
             $views = $body->querySelector('[' . DeviceBlocks::ATTRIBUTE . ']') instanceof Element;
         }
         foreach (iterator_to_array($body->querySelectorAll('p')) as $paragraph) {
@@ -446,7 +463,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
      *
      * @param ArrayObject<string, array{0: string|null, 1: string}> $images
      */
-    private function companions(Element $body, ArrayObject $images, ManualRoot $root): void
+    private function companions(Element $body, ArrayObject $images, ManualRoot $root, ?ManualLinkContext $links): void
     {
         foreach (iterator_to_array($body->querySelectorAll('img')) as $image) {
             [$locale, $file] = $images[(string) $image->getAttribute('src')] ?? [null, null];
@@ -456,7 +473,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
                 continue;
             }
             if ($device === DeviceViews::PHONE) {
-                $this->useImage($image, $phone[1], $root, $phone[0]);
+                $this->useImage($image, $phone[1], $root, $links, $phone[0]);
 
                 continue;
             }
@@ -464,7 +481,7 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
             if (!$twin instanceof Element) {
                 continue; // @codeCoverageIgnore
             }
-            $this->useImage($twin, $phone[1], $root, $phone[0]);
+            $this->useImage($twin, $phone[1], $root, $links, $phone[0]);
             $twin->setAttribute(self::COMPANION, '');
             DeviceBlocks::markElement($image, DeviceViews::DESKTOP);
             DeviceBlocks::markElement($twin, DeviceViews::PHONE);
@@ -475,9 +492,9 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
     /**
      * Points an image at another file of the images directory, with that file's size and orientation.
      */
-    private function useImage(Element $image, string $file, ManualRoot $root, ?string $locale = null): void
+    private function useImage(Element $image, string $file, ManualRoot $root, ?ManualLinkContext $links, ?string $locale = null): void
     {
-        $image->setAttribute('src', $this->imageUrl($root, $locale, $file));
+        $image->setAttribute('src', $this->imageUrl($root, $locale, $file, $links));
         $classes = array_filter(explode(' ', (string) $image->getAttribute('class')), static fn (string $class): bool => $class !== '' && $class !== self::PORTRAIT);
         $size    = $this->imageSize($file, $locale);
         if (is_array($size)) {
@@ -549,11 +566,25 @@ final readonly class ManualRenderer implements ReaderAwareManualRendererInterfac
         return $images !== false && $directory !== false && $path !== false && is_file($path) && str_starts_with($directory . '/', $images . '/') && str_starts_with($path, $directory . '/') ? $path : null;
     }
 
-    private function imageUrl(ManualRoot $root, ?string $locale, string $file): string
+    /**
+     * The URL of a manual image (1.17: a localized one; 1.20: under the link context's prefix). The controller builds
+     * the same URL to check that a reader's chapters show an image ({@see self::imageSrc()}).
+     */
+    private function imageUrl(ManualRoot $root, ?string $locale, string $file, ?ManualLinkContext $links): string
+    {
+        return self::imageSrc($this->urls, $root, $locale, $file, $links);
+    }
+
+    /**
+     * 1.20: the URL of a manual image of a root — shared image (`$locale` null) or localized one — under a link context.
+     *
+     * @internal
+     */
+    public static function imageSrc(UrlGeneratorInterface $urls, ManualRoot $root, ?string $locale, string $file, ?ManualLinkContext $links = null): string
     {
         return $locale === null
-            ? $this->urls->generate($root->routeName(self::IMAGE_ROUTE), ['file' => $file])
-            : $this->urls->generate($root->routeName(self::IMAGE_LOCALE_ROUTE), ['locale' => $locale, 'file' => $file]);
+            ? ManualRoutes::url($urls, $root->routeName(self::IMAGE_ROUTE), ['file' => $file], $links)
+            : ManualRoutes::url($urls, $root->routeName(self::IMAGE_LOCALE_ROUTE), ['locale' => $locale, 'file' => $file], $links);
     }
 
     /**

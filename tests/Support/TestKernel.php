@@ -52,8 +52,10 @@ final class TestKernel extends Kernel
      * @param class-string|null $catalog 1.10: host ManualCatalogInterface implementation (it decorates the bundle catalog)
      * @param class-string|null $renderer 1.10: host ManualRendererInterface implementation
      * @param class-string|null $configProvider 1.16: host ManualKitConfigProviderInterface implementation (alias)
+     * @param bool $sectionTwins 1.20: also import the routes under `/customers` and `/organizations/{organization}`
+     *                           with a `_manual_link_context` default (a host mounting the manual per section)
      */
-    public function __construct(private readonly array $manualConfig = [], private readonly bool $hostControllersOnly = false, private readonly ?string $chapterAccessChecker = null, private readonly ?string $accessPolicy = null, private readonly ?string $catalog = null, private readonly ?string $renderer = null, private readonly ?string $configProvider = null)
+    public function __construct(private readonly array $manualConfig = [], private readonly bool $hostControllersOnly = false, private readonly ?string $chapterAccessChecker = null, private readonly ?string $accessPolicy = null, private readonly ?string $catalog = null, private readonly ?string $renderer = null, private readonly ?string $configProvider = null, private readonly bool $sectionTwins = false)
     {
         parent::__construct('test', false);
     }
@@ -75,7 +77,7 @@ final class TestKernel extends Kernel
 
     public function getCacheDir(): string
     {
-        return sys_get_temp_dir() . '/nowo-manual-kit-bundle/' . md5(serialize([$this->manualConfig, $this->hostControllersOnly, $this->chapterAccessChecker, $this->accessPolicy, $this->catalog, $this->renderer, $this->configProvider])) . '/cache';
+        return sys_get_temp_dir() . '/nowo-manual-kit-bundle/' . md5(serialize([$this->manualConfig, $this->hostControllersOnly, $this->chapterAccessChecker, $this->accessPolicy, $this->catalog, $this->renderer, $this->configProvider, $this->sectionTwins])) . '/cache';
     }
 
     public function getLogDir(): string
@@ -176,6 +178,13 @@ final class TestKernel extends Kernel
             return;
         }
         $routes->import('@NowoManualKitBundle/Resources/config/routes.php')->prefix('/{_locale}/manual', false)->requirements(['_locale' => 'en|es']);
+        if ($this->sectionTwins) {
+            // 1.20: the same routes under two section prefixes, each with its link context (one with a tenant segment).
+            $routes->import('@NowoManualKitBundle/Resources/config/routes.php')->prefix('/customers/{_locale}/manual', false)->namePrefix('customers.')
+                ->requirements(['_locale' => 'en|es'])->defaults(['_manual_link_context' => '/customers']);
+            $routes->import('@NowoManualKitBundle/Resources/config/routes.php')->prefix('/organizations/{organization}/{_locale}/manual', false)->namePrefix('organization.')
+                ->requirements(['_locale' => 'en|es', 'organization' => '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'])->defaults(['_manual_link_context' => '/organizations/{organization}']);
+        }
     }
 
     protected function build(ContainerBuilder $container): void

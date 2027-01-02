@@ -83,6 +83,7 @@ be stored in Instance Settings instead.
 - [cache](#cache)
 - [settings](#settings)
 - [machine_translation](#machine_translation)
+- [Link context](#link-context)
 - [Runtime settings](#runtime-settings)
 - [Timeouts](#timeouts)
 - [Asset package](#asset-package)
@@ -416,7 +417,8 @@ Cache pool service id for rendered chapters (default `cache.app`). Entries are k
 state, audience (1.13: the root and the sorted audiences the reader holds, plus a hash of the audiences and roots
 configuration), file mtime and size, manifest mtime, router base URL and (1.12) the device views settings, and expire
 after a day. Adding or removing a phone companion image does not change the key: clear the pool when you deploy new
-screenshots, as for any image size change.
+screenshots, as for any image size change. 1.20: a page with a [link context](#link-context) adds it to the key (one
+entry per section prefix and per organization, a SHA-256 based key); without one the key is the 1.19 one.
 
 ## settings
 
@@ -446,6 +448,45 @@ screenshots, as for any image size change.
 `deepl` needs `api_key`; `libretranslate` needs `url`. Each request logs its start, success or failure on the
 application logger without the key or the texts ([SECURITY](SECURITY.md#logging)). 1.16: `api_key`, `url`, `timeout`,
 `max_duration` and `formality` are read on every request through the config port; see [Runtime settings](#runtime-settings).
+
+## Link context
+
+1.20. No configuration key: a route default and a service port. To serve the manual under a section's prefix, import
+the routes once more under that prefix, with a name prefix and the `_manual_link_context` default, the prefix itself:
+
+```yaml
+# config/routes/nowo_manual_kit.yaml
+nowo_manual_kit:
+    resource: '@NowoManualKitBundle/Resources/config/routes.php'
+    prefix: /manual
+
+nowo_manual_kit_customers:
+    resource: '@NowoManualKitBundle/Resources/config/routes.php'
+    prefix: /customers/manual
+    name_prefix: customers.
+    defaults: { _manual_link_context: /customers }
+
+nowo_manual_kit_organization:
+    resource: '@NowoManualKitBundle/Resources/config/routes.php'
+    prefix: /organizations/{organization}/manual
+    name_prefix: organization.
+    requirements: { organization: '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' }
+    defaults: { _manual_link_context: '/organizations/{organization}' }
+```
+
+| Item | Value |
+| --- | --- |
+| Route default | `_manual_link_context` (`RequestAttributeLinkContextResolver::ATTRIBUTE`); absent or empty: no context |
+| Placeholders | `{name}` is replaced by the request attribute `name` (a route variable), which must be a non-empty string or an integer |
+| Accepted prefix | 1 to 8 segments `/[A-Za-z0-9][A-Za-z0-9_.~-]{0,63}`, at most 200 characters (`ManualLinkContext::PATTERN`, `MAX_LENGTH`): no trailing slash, `.` / `..` segment, `//`, percent-encoding, query, fragment or scheme |
+| Refused value | `InvalidArgumentException` (a configuration error of the host, never a silent fallback) |
+| Port | `Nowo\ManualKitBundle\Routing\ManualLinkContextResolverInterface` (alias it to compute the context your own way) |
+| Renderer | the aliased renderer must implement `LinkContextAwareManualRendererInterface` for pages with a context |
+
+The prefix is put in front of the path the router generates for the original routes (`/manual/x` →
+`/customers/manual/x`), so the imports must be the original path behind the prefix. A host router that already
+generates the prefixed path (a decorated `UrlGeneratorInterface`) is left alone: a URL that starts with the prefix is
+never prefixed twice.
 
 ## Runtime settings
 
