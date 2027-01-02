@@ -479,7 +479,7 @@ nowo_manual_kit_organization:
 | Route default | `_manual_link_context` (`RequestAttributeLinkContextResolver::ATTRIBUTE`); absent or empty: no context |
 | Placeholders | `{name}` is replaced by the request attribute `name` (a route variable), which must be a non-empty string or an integer |
 | Accepted prefix | 1 to 8 segments `/[A-Za-z0-9][A-Za-z0-9_.~-]{0,63}`, at most 200 characters (`ManualLinkContext::PATTERN`, `MAX_LENGTH`): no trailing slash, `.` / `..` segment, `//`, percent-encoding, query, fragment or scheme |
-| Refused value | `InvalidArgumentException` (a configuration error of the host, never a silent fallback): 500. When a filled placeholder made it unsafe, `InvalidLinkContextValueException`: the page answers 404 |
+| Refused value | `InvalidArgumentException` (a configuration error of the host, never a silent fallback): 500. When a filled placeholder made it unsafe, `InvalidLinkContextValueException`: the manual's own routes answer 404, and the Twig functions on a host page print the links without a prefix |
 | Placeholder requirement | give every placeholder a route requirement at least as strict as `ManualLinkContext::PATTERN` (a UUID pattern for an organization), so a bad value never reaches the manual |
 | Cache lifetime | a rendering under a context lives `ManualRenderer::CONTEXT_TTL` (3600 s); without one, 86400 s as before |
 | Port | `Nowo\ManualKitBundle\Routing\ManualLinkContextResolverInterface` (alias it to compute the context your own way) |

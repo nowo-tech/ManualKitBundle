@@ -16,7 +16,6 @@ use Symfony\Component\Asset\UrlPackage;
 use Symfony\Component\Asset\VersionStrategy\EmptyVersionStrategy;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGenerator;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
@@ -116,10 +115,20 @@ final class ManualLinkExtensionTest extends TestCase
         // ZVZ-3: a variable that is not a context falls back to the request's.
         self::assertSame('/developer/manual', $functions['manual_index_path'](['manual_link_context' => 'not-a-context']));
 
-        // ZVZ-2: a URL value that makes no safe prefix is a 404, never a 500.
+        // ZVZ-v-1: a URL value that makes no safe prefix: the links without a prefix (the manual's routes answer 404).
         $requests->push(new Request([], [], [RequestAttributeLinkContextResolver::ATTRIBUTE => '/organizations/{organization}', 'organization' => '@x']));
-        $this->expectException(NotFoundHttpException::class);
-        $functions['manual_index_path']([]);
+        self::assertSame('/manual', $functions['manual_index_path']([]));
+    }
+
+    public function testAHostTemplateUnderABadPlaceholderValuePrintsTheLinksWithoutAPrefix(): void
+    {
+        $requests = new RequestStack();
+        $requests->push(new Request([], [], [RequestAttributeLinkContextResolver::ATTRIBUTE => '/organizations/{organization}', 'organization' => '@x']));
+        $twig = new Environment(new ArrayLoader(['page.html.twig' => "{{ manual_index_path() }}|{{ manual_href('manual/02-admin.md#users') }}|{{ manual_chapter_path(chapter) }}"]), ['strict_variables' => true]);
+        $twig->addExtension($this->extension(true, $requests));
+        $chapter = new ManualCatalog(dirname(__DIR__, 2) . '/Fixtures/manual')->find('01-using') ?? self::fail('fixture');
+
+        self::assertSame('/manual|/manual/02-admin#users|/manual/01-using', $twig->render('page.html.twig', ['chapter' => $chapter]));
     }
 
     private function extension(bool $inApp, ?RequestStack $requests = null): ManualLinkExtension

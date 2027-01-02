@@ -51,7 +51,8 @@ cached chapters stay valid.
 - **Authorize each section before the manual controller runs** (403 / 404 for an organization the user is not in): the
   bundle does not check the section or tenant segment, and every distinct prefix value adds cache entries (kept an
   hour, `ManualRenderer::CONTEXT_TTL`). Give every `{placeholder}` a requirement at least as strict as
-  `ManualLinkContext::PATTERN`; a value that still makes no safe prefix answers 404.
+  `ManualLinkContext::PATTERN`; a value that still makes no safe prefix answers 404 on
+  the manual's routes, and host templates get the links without a prefix.
 - **Your own `ManualLinkContextResolverInterface`** is optional. If the prefix holds a tenant or organization segment,
   build it from the request (never from a value kept in the service), so two tenants never share a rendering.
 - **Templates** that call `manual_chapter_path()`, `manual_index_path()` or `manual_href()` get the prefix of the page

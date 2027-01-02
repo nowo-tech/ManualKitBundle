@@ -207,7 +207,7 @@ listed in "On this page", and translation commands skip it.
   section or tenant is served another one's rendering. Built per request, never kept in a service; without a context
   the links and cache keys are those of 1.19. A renderer that is not link-context aware is refused for a page with a
   context. Context renderings live `CONTEXT_TTL` (1 h); a placeholder value from the URL that makes no safe prefix is a
-  404; the host authorizes the section segment before the manual (ZVZ-1, ZVZ-2).
+  404 on the manual's routes (host templates get the links without a prefix); the host authorizes the section segment before the manual (ZVZ-1, ZVZ-2).
 
 ### Assets
 

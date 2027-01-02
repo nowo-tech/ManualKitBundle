@@ -99,8 +99,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Renderings under a link context live an hour (`ManualRenderer::CONTEXT_TTL`, 3600 s); without one, a day as
   before. The host must authorize the section or organization segment before the manual controller runs: the bundle
   does not check it, and each distinct prefix value adds cache entries.
-- A placeholder value from the URL that makes no safe prefix answers 404 (`Routing\InvalidLinkContextValueException`),
-  never 500; give every placeholder a requirement at least as strict as `ManualLinkContext::PATTERN`. A page variable
+- A placeholder value from the URL that makes no safe prefix (`Routing\InvalidLinkContextValueException`) answers 404
+  on the manual's own routes; a host template calling `manual_href()`, `manual_chapter_path()` or `manual_index_path()`
+  under such a request gets the links without a prefix. Give every placeholder a requirement at least as strict as `ManualLinkContext::PATTERN`. A page variable
   `manual_link_context` that is not a context falls back to the request's. Absolute router URLs (routes with a `host`
   or `schemes` requirement) get no prefix.
 - `ManualRoutes::generate()` takes an optional link context; `ManualRoutes::url()` builds any manual route under one.

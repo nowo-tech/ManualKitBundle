@@ -19,7 +19,6 @@ use Override;
 use Symfony\Component\Asset\Packages;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
-use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Twig\Environment;
 use Twig\Extension\AbstractExtension;
@@ -165,7 +164,8 @@ final class ManualLinkExtension extends AbstractExtension
 
     /**
      * 1.20: the page's `manual_link_context` variable when the page sets it (chapter pages; null: none), else the link
-     * context of the current request (also for a variable that is not a context). Read per call (no memo).
+     * context of the current request (also for a variable that is not a context; none when a placeholder value of the
+     * request makes no safe prefix). Read per call (no memo).
      *
      * @param array<string, mixed> $context
      */
@@ -183,7 +183,9 @@ final class ManualLinkExtension extends AbstractExtension
         try {
             return $request instanceof Request ? $this->linkContexts?->linkContext($request) : null;
         } catch (InvalidLinkContextValueException) {
-            throw new NotFoundHttpException();
+            // ZVZ-v-1: Twig would turn an HTTP exception into a 500 on a host page; the original addresses stay guarded
+            // by the manual itself, whose own routes answer 404 for such a request.
+            return null;
         }
     }
 
