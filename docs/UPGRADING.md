@@ -33,6 +33,32 @@ This guide lists the changes integrators must apply when upgrading between versi
 
 ## Unreleased
 
+From **1.19.x**:
+
+```bash
+composer update nowo-tech/manual-kit-bundle
+```
+
+Nothing is required: without a link context the links, the HTML and the rendering cache keys are those of 1.19, so the
+cached chapters stay valid.
+
+- **Serving the manual under several section prefixes** — import the routes again under each prefix, with its own name
+  prefix and a `_manual_link_context` default ([CONFIGURATION](CONFIGURATION.md#link-context),
+  [USAGE](USAGE.md#section-prefixes-link-context)). Each section then gets its own links and its own cache entries.
+- **A renderer of your own** (`ManualRendererInterface` alias) keeps working on pages without a link context. On a page
+  with one, it must implement `LinkContextAwareManualRendererInterface` (`renderInContext()`), or the page fails with a
+  `LogicException` instead of being served with another section's links.
+- **Authorize each section before the manual controller runs** (403 / 404 for an organization the user is not in): the
+  bundle does not check the section or tenant segment, and every distinct prefix value adds cache entries (kept an
+  hour, `ManualRenderer::CONTEXT_TTL`). Give every `{placeholder}` a requirement at least as strict as
+  `ManualLinkContext::PATTERN`; a value that still makes no safe prefix answers 404 on
+  the manual's routes, and host templates get the links without a prefix.
+- **Your own `ManualLinkContextResolverInterface`** is optional. If the prefix holds a tenant or organization segment,
+  build it from the request (never from a value kept in the service), so two tenants never share a rendering.
+- **Templates** that call `manual_chapter_path()`, `manual_index_path()` or `manual_href()` get the prefix of the page
+  (its `manual_link_context` variable) or of the request. Links printed with `path('nowo_manual_…')` do not: switch
+  them to these functions.
+
 ## To 1.19.0
 
 From **1.18.x**:

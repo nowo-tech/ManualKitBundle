@@ -2,7 +2,7 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/manual-kit-bundle`  
-**Last audited**: 2026-12-30 (1.19.0: localized images, fallback-locale search, kept manifest read); 2026-11-30 (1.16.0, unreleased: runtime settings port; 1.15.0: manual search synonyms; 1.13.0: 1.11 chapter redirects, 1.13 audiences and roots; 1.6 sub-pages: [`../002-sub-pages/spec.md`](../002-sub-pages/spec.md))
+**Last audited**: 2027-01-02 (1.20.0, unreleased: link context); 2026-12-30 (1.19.0: localized images, fallback-locale search, kept manifest read); 2026-11-30 (1.16.0, unreleased: runtime settings port; 1.15.0: manual search synonyms; 1.13.0: 1.11 chapter redirects, 1.13 audiences and roots; 1.6 sub-pages: [`../002-sub-pages/spec.md`](../002-sub-pages/spec.md))
 
 Every production unit under `src/` and the requirement that covers it. Vitest files (`*.test.ts`) are test code, listed in their own table; the built `public/js/manual-lightbox.js` is listed as the output of its named sources.
 
@@ -43,7 +43,11 @@ Every production unit under `src/` and the requirement that covers it. Vitest fi
 | --- | --- | --- |
 | `Controller/ManualController.php` | Index, chapter, `.md` redirect, images, nested routes | FR-HTTP-001, FR-TREE-002, FR-TREE-003, FR-IMG-001 |
 | `Resources/config/routes.php` | Attribute route import | FR-HTTP-001 |
-| `Routing/ManualRoutes.php` | Route of a chapter by its place in the tree | FR-TREE-002 |
+| `Routing/ManualRoutes.php` | Route of a chapter by its place in the tree (1.20: under a link context) | FR-TREE-002, FR-LINK-001 |
+| `Routing/ManualLinkContext.php` | 1.20: validated section prefix of a page's links, part of the rendering cache key | FR-LINK-001 |
+| `Routing/ManualLinkContextResolverInterface.php` | 1.20: port — the link context of a request | FR-LINK-001 |
+| `Routing/InvalidLinkContextValueException.php` | 1.20 (ZVZ-2): a placeholder value from the URL that makes no safe prefix (404) | FR-LINK-001 |
+| `Routing/RequestAttributeLinkContextResolver.php` | 1.20: default resolver — the `_manual_link_context` route default, placeholders from the request | FR-LINK-001 |
 | `Routing/ManualRouteLoader.php` | 1.13: routes of one manual root (`type: nowo_manual`, resource = root name), named `nowo_manual.<root>.<route>`, carrying `_nowo_manual_root` | FR-AUD-003 |
 | `Security/ManualAccess.php` | Reader / admin roles | FR-SEC-001 |
 | `Security/ManualAccessInterface.php` | Access policy port (1.9) | FR-SEC-002 |
@@ -58,6 +62,7 @@ Every production unit under `src/` and the requirement that covers it. Vitest fi
 | `Render/ManualRenderer.php` | Markdown rendering, sanitising, cache, tree links | FR-RENDER-001, FR-TREE-005 |
 | `Render/ManualRendererInterface.php` | Renderer port (1.10) | FR-PORT-001 |
 | `Render/ReaderAwareManualRendererInterface.php` | Renderer port for one reader: root and held audiences (1.13) | FR-AUD-004 |
+| `Render/LinkContextAwareManualRendererInterface.php` | 1.20: renderer port for one reader under one link context | FR-LINK-001 |
 | `Render/ReaderRendering.php` | Renders for a reader with whatever renderer is aliased; a 1.12 renderer is never used for another root (internal, 1.13) | FR-AUD-004 |
 | `Render/LinkContext.php` | Link rewriting context (internal) | FR-TREE-005 |
 | `Render/CommentBlocks.php` | `<!-- name: value -->` block parser shared by audience and device blocks (1.12) | FR-RENDER-001, FR-DEVICE-001 |
@@ -194,8 +199,8 @@ Every production unit under `src/` and the requirement that covers it. Vitest fi
 | Bundle & DI | 8 |
 | Catalog | 4 |
 | CLI | 4 |
-| HTTP & security | 9 |
-| Rendering & model | 11 |
+| HTTP & security | 13 |
+| Rendering & model | 12 |
 | Audiences and roots (1.13) | 8 |
 | Chapter redirects (1.11) | 6 |
 | Search | 9 |
@@ -206,6 +211,6 @@ Every production unit under `src/` and the requirement that covers it. Vitest fi
 | Build outputs | 3 |
 | Translations | 7 |
 | Tests (Vitest) | 8 |
-| **Total** | **106** |
+| **Total** | **111** |
 
-Audit: `git ls-files src | wc -l` → **106** (2026-12-30, 1.19.0): 98 production files and 8 `*.test.ts` test files.
+Audit: `git ls-files src | wc -l` → **111** (2027-01-02, 1.20.0 unreleased): 103 production files and 8 `*.test.ts` test files.

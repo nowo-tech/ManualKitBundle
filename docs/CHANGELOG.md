@@ -80,6 +80,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Link context (MK-CACHE-LINK-CONTEXT)**: a host may import the manual routes more than once, under each section's
+  prefix (`/customers/manual`, `/organizations/{uuid}/manual`), and every page then links under the prefix it was opened
+  from. The link context is a validated path prefix (`Routing\ManualLinkContext`: at most 200 characters, 1 to 8 safe
+  segments; anything else is refused) read per request from the `_manual_link_context` route default
+  (`Routing\RequestAttributeLinkContextResolver`; `{name}` placeholders are filled from the request's own attributes,
+  so `/organizations/{organization}` names the organization of the request) or from your own
+  `Routing\ManualLinkContextResolverInterface`. Chapter links, images (and the check that a reader's chapters show
+  them), the index, previous / next, breadcrumbs, the `.md` and moved-chapter redirects, the anchor maps and the Twig
+  functions `manual_chapter_path()`, `manual_index_path()` and `manual_href()` all carry it.
+- `Render\LinkContextAwareManualRendererInterface::renderInContext(chapter, reader, ?context)`, implemented by
+  `ManualRenderer`. The rendering cache key holds the context (SHA-256 based, so a prefix taken from the URL cannot be
+  crafted to collide with another tenant's entry): a chapter rendered under one prefix is never served under another,
+  and two organizations never share an entry. Without a context the key and the HTML are those of
+  1.19, so existing cache entries stay valid.
+- Renderings under a link context live an hour (`ManualRenderer::CONTEXT_TTL`, 3600 s); without one, a day as
+  before. The host must authorize the section or organization segment before the manual controller runs: the bundle
+  does not check it, and each distinct prefix value adds cache entries.
+- A placeholder value from the URL that makes no safe prefix (`Routing\InvalidLinkContextValueException`) answers 404
+  on the manual's own routes; a host template calling `manual_href()`, `manual_chapter_path()` or `manual_index_path()`
+  under such a request gets the links without a prefix. Give every placeholder a requirement at least as strict as `ManualLinkContext::PATTERN`. A page variable
+  `manual_link_context` that is not a context falls back to the request's. Absolute router URLs (routes with a `host`
+  or `schemes` requirement) get no prefix.
+- `ManualRoutes::generate()` takes an optional link context; `ManualRoutes::url()` builds any manual route under one.
+  A URL the host's router already generated under the prefix is left as it is (never prefixed twice).
+
 ### Changed
 
 - Rebuilt `src/Resources/public/js` with the locked frontend toolchain (Vite 8.4.6); no source or behaviour change.

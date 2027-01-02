@@ -15,7 +15,7 @@ use function count;
  * (`/{chapter}`), `nowo_manual_child` (`/{parent}/{chapter}`) or `nowo_manual_grandchild`
  * (`/{grandparent}/{parent}/{chapter}`). Every link the bundle prints goes through here. 1.13: in another manual root
  * the routes are that root's (`nowo_manual.portal.chapter`, {@see ManualRoot::routeName()}) and the root's `home`
- * chapter is its index.
+ * chapter is its index. 1.20: under the prefix of a {@see ManualLinkContext} when the page has one.
  *
  * @author Héctor Franco Aceituno <hectorfranco@nowo.tech>
  * @copyright 2026 Nowo.tech
@@ -59,14 +59,28 @@ final class ManualRoutes
     }
 
     /**
-     * Generates the URL of a chapter (1.12: plus query parameters, such as `device`; 1.13: in a manual root).
+     * Generates the URL of a chapter (1.12: plus query parameters, such as `device`; 1.13: in a manual root; 1.20:
+     * under a link context's prefix).
      *
      * @param array<string, string> $query
      */
-    public static function generate(UrlGeneratorInterface $urls, ManualChapter $chapter, array $query = [], ?ManualRoot $root = null): string
+    public static function generate(UrlGeneratorInterface $urls, ManualChapter $chapter, array $query = [], ?ManualRoot $root = null, ?ManualLinkContext $links = null): string
     {
         [$name, $parameters] = self::route($chapter, $root);
 
-        return $urls->generate($name, [...$parameters, ...$query]);
+        return self::url($urls, $name, [...$parameters, ...$query], $links);
+    }
+
+    /**
+     * 1.20: the URL of any manual route (the index, an image) under a link context's prefix (null: as the router
+     * generates it).
+     *
+     * @param array<string, string> $parameters
+     */
+    public static function url(UrlGeneratorInterface $urls, string $name, array $parameters = [], ?ManualLinkContext $links = null): string
+    {
+        $url = $urls->generate($name, $parameters);
+
+        return $links instanceof ManualLinkContext ? $links->apply($url, $urls->getContext()->getBaseUrl()) : $url;
     }
 }
