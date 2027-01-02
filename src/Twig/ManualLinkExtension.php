@@ -11,6 +11,7 @@ use Nowo\ManualKitBundle\Audience\ManualRootResolver;
 use Nowo\ManualKitBundle\Catalog\ManualCatalogInterface;
 use Nowo\ManualKitBundle\DependencyInjection\Configuration;
 use Nowo\ManualKitBundle\Model\ManualChapter;
+use Nowo\ManualKitBundle\Routing\InvalidLinkContextValueException;
 use Nowo\ManualKitBundle\Routing\ManualLinkContext;
 use Nowo\ManualKitBundle\Routing\ManualLinkContextResolverInterface;
 use Nowo\ManualKitBundle\Routing\ManualRoutes;
@@ -18,6 +19,7 @@ use Override;
 use Symfony\Component\Asset\Packages;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Twig\Environment;
 use Twig\Extension\AbstractExtension;
@@ -163,20 +165,26 @@ final class ManualLinkExtension extends AbstractExtension
 
     /**
      * 1.20: the page's `manual_link_context` variable when the page sets it (chapter pages; null: none), else the link
-     * context of the current request. Read per call (no memo).
+     * context of the current request (also for a variable that is not a context). Read per call (no memo).
      *
      * @param array<string, mixed> $context
      */
     private function contextLinks(array $context): ?ManualLinkContext
     {
-        if (array_key_exists('manual_link_context', $context)) {
-            $links = $context['manual_link_context'];
-
-            return $links instanceof ManualLinkContext ? $links : null;
+        $links = $context['manual_link_context'] ?? null;
+        if ($links instanceof ManualLinkContext) {
+            return $links;
         }
+        if (array_key_exists('manual_link_context', $context) && $links === null) {
+            return null;
+        }
+        // ZVZ-3: no page variable, or one that is not a context: the request's.
         $request = $this->requests?->getCurrentRequest();
-
-        return $request instanceof Request ? $this->linkContexts?->linkContext($request) : null;
+        try {
+            return $request instanceof Request ? $this->linkContexts?->linkContext($request) : null;
+        } catch (InvalidLinkContextValueException) {
+            throw new NotFoundHttpException();
+        }
     }
 
     /**

@@ -69,6 +69,20 @@ final class LinkContextRendererTest extends TestCase
         self::assertSame(3, $cache->computed);
     }
 
+    public function testAContextEntryLivesAnHourAndTheOthersADay(): void
+    {
+        $cache    = new RecordingCache();
+        $renderer = $this->renderer($cache);
+        $chapter  = $this->chapter();
+        $reader   = ManualReader::legacy(false);
+
+        $renderer->renderFor($chapter, $reader);
+        $renderer->renderInContext($chapter, $reader, new ManualLinkContext('/organizations/' . self::ORG_A));
+
+        // ZVZ-1: a prefix may hold a tenant segment from the URL, so its entries do not stay a day.
+        self::assertSame([86400, 3600], array_values($cache->ttls));
+    }
+
     public function testNoContextKeepsThe119KeyAndOutput(): void
     {
         $cache    = new RecordingCache();

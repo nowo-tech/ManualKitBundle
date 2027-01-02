@@ -23,6 +23,7 @@ use Nowo\ManualKitBundle\Render\ManualRenderer;
 use Nowo\ManualKitBundle\Render\ManualRendererInterface;
 use Nowo\ManualKitBundle\Render\ReaderAwareManualRendererInterface;
 use Nowo\ManualKitBundle\Render\ReaderRendering;
+use Nowo\ManualKitBundle\Routing\InvalidLinkContextValueException;
 use Nowo\ManualKitBundle\Routing\ManualLinkContext;
 use Nowo\ManualKitBundle\Routing\ManualLinkContextResolverInterface;
 use Nowo\ManualKitBundle\Routing\ManualRoutes;
@@ -588,7 +589,12 @@ final readonly class ManualController
      */
     private function links(Request $request): ?ManualLinkContext
     {
-        return $this->linkContexts?->linkContext($request);
+        try {
+            return $this->linkContexts?->linkContext($request);
+        } catch (InvalidLinkContextValueException) {
+            // ZVZ-2: a URL segment that makes no safe prefix is an unknown page.
+            throw new NotFoundHttpException();
+        }
     }
 
     /**

@@ -46,6 +46,7 @@ Every production unit under `src/` and the requirement that covers it. Vitest fi
 | `Routing/ManualRoutes.php` | Route of a chapter by its place in the tree (1.20: under a link context) | FR-TREE-002, FR-LINK-001 |
 | `Routing/ManualLinkContext.php` | 1.20: validated section prefix of a page's links, part of the rendering cache key | FR-LINK-001 |
 | `Routing/ManualLinkContextResolverInterface.php` | 1.20: port — the link context of a request | FR-LINK-001 |
+| `Routing/InvalidLinkContextValueException.php` | 1.20 (ZVZ-2): a placeholder value from the URL that makes no safe prefix (404) | FR-LINK-001 |
 | `Routing/RequestAttributeLinkContextResolver.php` | 1.20: default resolver — the `_manual_link_context` route default, placeholders from the request | FR-LINK-001 |
 | `Routing/ManualRouteLoader.php` | 1.13: routes of one manual root (`type: nowo_manual`, resource = root name), named `nowo_manual.<root>.<route>`, carrying `_nowo_manual_root` | FR-AUD-003 |
 | `Security/ManualAccess.php` | Reader / admin roles | FR-SEC-001 |
@@ -198,7 +199,7 @@ Every production unit under `src/` and the requirement that covers it. Vitest fi
 | Bundle & DI | 8 |
 | Catalog | 4 |
 | CLI | 4 |
-| HTTP & security | 12 |
+| HTTP & security | 13 |
 | Rendering & model | 12 |
 | Audiences and roots (1.13) | 8 |
 | Chapter redirects (1.11) | 6 |
@@ -210,6 +211,6 @@ Every production unit under `src/` and the requirement that covers it. Vitest fi
 | Build outputs | 3 |
 | Translations | 7 |
 | Tests (Vitest) | 8 |
-| **Total** | **110** |
+| **Total** | **111** |
 
-Audit: `git ls-files src | wc -l` → **110** (2027-01-02, 1.20.0 unreleased): 102 production files and 8 `*.test.ts` test files.
+Audit: `git ls-files src | wc -l` → **111** (2027-01-02, 1.20.0 unreleased): 103 production files and 8 `*.test.ts` test files.

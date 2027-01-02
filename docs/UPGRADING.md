@@ -48,6 +48,10 @@ cached chapters stay valid.
 - **A renderer of your own** (`ManualRendererInterface` alias) keeps working on pages without a link context. On a page
   with one, it must implement `LinkContextAwareManualRendererInterface` (`renderInContext()`), or the page fails with a
   `LogicException` instead of being served with another section's links.
+- **Authorize each section before the manual controller runs** (403 / 404 for an organization the user is not in): the
+  bundle does not check the section or tenant segment, and every distinct prefix value adds cache entries (kept an
+  hour, `ManualRenderer::CONTEXT_TTL`). Give every `{placeholder}` a requirement at least as strict as
+  `ManualLinkContext::PATTERN`; a value that still makes no safe prefix answers 404.
 - **Your own `ManualLinkContextResolverInterface`** is optional. If the prefix holds a tenant or organization segment,
   build it from the request (never from a value kept in the service), so two tenants never share a rendering.
 - **Templates** that call `manual_chapter_path()`, `manual_index_path()` or `manual_href()` get the prefix of the page

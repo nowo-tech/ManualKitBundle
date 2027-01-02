@@ -569,7 +569,8 @@ final readonly class AreaLinkContextResolver implements ManualLinkContextResolve
 }
 ```
 
-Keep it stateless (FrankenPHP worker mode): read everything from the request, and put the tenant of the request in
+Authorize the area or organization of the request before the manual controller runs (the bundle does not check it;
+see [CONFIGURATION](CONFIGURATION.md#link-context)). Keep it stateless (FrankenPHP worker mode): read everything from the request, and put the tenant of the request in
 the prefix whenever the links hold one. Links the same HTML carries elsewhere (search results, exports, e-mails) keep
 the original addresses: the search and the cache warmer render without a context.
 

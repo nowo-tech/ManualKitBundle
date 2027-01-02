@@ -479,14 +479,23 @@ nowo_manual_kit_organization:
 | Route default | `_manual_link_context` (`RequestAttributeLinkContextResolver::ATTRIBUTE`); absent or empty: no context |
 | Placeholders | `{name}` is replaced by the request attribute `name` (a route variable), which must be a non-empty string or an integer |
 | Accepted prefix | 1 to 8 segments `/[A-Za-z0-9][A-Za-z0-9_.~-]{0,63}`, at most 200 characters (`ManualLinkContext::PATTERN`, `MAX_LENGTH`): no trailing slash, `.` / `..` segment, `//`, percent-encoding, query, fragment or scheme |
-| Refused value | `InvalidArgumentException` (a configuration error of the host, never a silent fallback) |
+| Refused value | `InvalidArgumentException` (a configuration error of the host, never a silent fallback): 500. When a filled placeholder made it unsafe, `InvalidLinkContextValueException`: the page answers 404 |
+| Placeholder requirement | give every placeholder a route requirement at least as strict as `ManualLinkContext::PATTERN` (a UUID pattern for an organization), so a bad value never reaches the manual |
+| Cache lifetime | a rendering under a context lives `ManualRenderer::CONTEXT_TTL` (3600 s); without one, 86400 s as before |
 | Port | `Nowo\ManualKitBundle\Routing\ManualLinkContextResolverInterface` (alias it to compute the context your own way) |
 | Renderer | the aliased renderer must implement `LinkContextAwareManualRendererInterface` for pages with a context |
 
 The prefix is put in front of the path the router generates for the original routes (`/manual/x` →
 `/customers/manual/x`), so the imports must be the original path behind the prefix. A host router that already
 generates the prefixed path (a decorated `UrlGeneratorInterface`) is left alone: a URL that starts with the prefix is
-never prefixed twice.
+never prefixed twice. An absolute URL the router generates (a manual route with a `host` or `schemes` requirement)
+gets no prefix at all: it keeps the original address.
+
+**Authorize the section before the manual.** The bundle does not know who may open `/organizations/{organization}`:
+it only checks the manual's own roles and audiences. The host must refuse (403 or 404) a section or organization the
+user may not open before the manual controller runs (a firewall `access_control`, a request listener, a route
+condition). Otherwise any signed-in reader can ask for chapters under any prefix value, and each distinct value adds
+cache entries (one per chapter the image check renders), kept for `CONTEXT_TTL`.
 
 ## Runtime settings
 

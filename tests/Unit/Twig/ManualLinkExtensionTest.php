@@ -16,6 +16,7 @@ use Symfony\Component\Asset\UrlPackage;
 use Symfony\Component\Asset\VersionStrategy\EmptyVersionStrategy;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Routing\Generator\UrlGenerator;
 use Symfony\Component\Routing\RequestContext;
 use Symfony\Component\Routing\Route;
@@ -112,7 +113,13 @@ final class ManualLinkExtensionTest extends TestCase
         // The page's own variable wins: its context, or none when it says null.
         self::assertSame('/account/manual', $functions['manual_index_path'](['manual_link_context' => new ManualLinkContext('/account')]));
         self::assertSame('/manual/01-using', $functions['manual_chapter_path'](['manual_link_context' => null], $chapter));
-        self::assertSame('/manual', $functions['manual_index_path'](['manual_link_context' => 'not-a-context']));
+        // ZVZ-3: a variable that is not a context falls back to the request's.
+        self::assertSame('/developer/manual', $functions['manual_index_path'](['manual_link_context' => 'not-a-context']));
+
+        // ZVZ-2: a URL value that makes no safe prefix is a 404, never a 500.
+        $requests->push(new Request([], [], [RequestAttributeLinkContextResolver::ATTRIBUTE => '/organizations/{organization}', 'organization' => '@x']));
+        $this->expectException(NotFoundHttpException::class);
+        $functions['manual_index_path']([]);
     }
 
     private function extension(bool $inApp, ?RequestStack $requests = null): ManualLinkExtension

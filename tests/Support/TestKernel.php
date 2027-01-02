@@ -184,6 +184,9 @@ final class TestKernel extends Kernel
                 ->requirements(['_locale' => 'en|es'])->defaults(['_manual_link_context' => '/customers']);
             $routes->import('@NowoManualKitBundle/Resources/config/routes.php')->prefix('/organizations/{organization}/{_locale}/manual', false)->namePrefix('organization.')
                 ->requirements(['_locale' => 'en|es', 'organization' => '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'])->defaults(['_manual_link_context' => '/organizations/{organization}']);
+            // ZVZ-2: a twin whose placeholder keeps the default `[^/]+` requirement.
+            $routes->import('@NowoManualKitBundle/Resources/config/routes.php')->prefix('/loose/{tenant}/{_locale}/manual', false)->namePrefix('loose.')
+                ->requirements(['_locale' => 'en|es'])->defaults(['_manual_link_context' => '/loose/{tenant}']);
         }
     }
 

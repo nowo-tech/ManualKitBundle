@@ -96,6 +96,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   crafted to collide with another tenant's entry): a chapter rendered under one prefix is never served under another,
   and two organizations never share an entry. Without a context the key and the HTML are those of
   1.19, so existing cache entries stay valid.
+- Renderings under a link context live an hour (`ManualRenderer::CONTEXT_TTL`, 3600 s); without one, a day as
+  before. The host must authorize the section or organization segment before the manual controller runs: the bundle
+  does not check it, and each distinct prefix value adds cache entries.
+- A placeholder value from the URL that makes no safe prefix answers 404 (`Routing\InvalidLinkContextValueException`),
+  never 500; give every placeholder a requirement at least as strict as `ManualLinkContext::PATTERN`. A page variable
+  `manual_link_context` that is not a context falls back to the request's. Absolute router URLs (routes with a `host`
+  or `schemes` requirement) get no prefix.
 - `ManualRoutes::generate()` takes an optional link context; `ManualRoutes::url()` builds any manual route under one.
   A URL the host's router already generated under the prefix is left as it is (never prefixed twice).
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\ManualKitBundle\Tests\Functional;
 
+use Nowo\ManualKitBundle\Tests\Support\HostManualRenderer;
 use Nowo\ManualKitBundle\Tests\Support\TestKernel;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -21,11 +22,11 @@ final class LinkContextControllerTest extends WebTestCase
     private const string ORG_B = '0190c2a4-1b2c-7d3e-8f40-ffffffffffff';
 
     /**
-     * @param array<string, mixed> $options
+     * @param array<string, mixed> $options `renderer`: true for a 1.12-style host renderer
      */
     protected static function createKernel(array $options = []): KernelInterface
     {
-        return new TestKernel([], false, null, null, null, null, null, true);
+        return new TestKernel([], false, null, null, null, ($options['renderer'] ?? false) === true ? HostManualRenderer::class : null, null, true);
     }
 
     public function testASectionPageLinksUnderItsPrefixAndTheOriginalOneDoesNot(): void
@@ -92,6 +93,33 @@ final class LinkContextControllerTest extends WebTestCase
 
         $client->request('GET', '/organizations/' . self::ORG_B . '/en/manual/images/shot.png');
         self::assertResponseIsSuccessful();
+    }
+
+    public function testAPlaceholderValueThatMakesNoSafePrefixIsA404(): void
+    {
+        $client = $this->signedIn('alice');
+
+        $client->request('GET', '/loose/acme/en/manual/01-using');
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('href="/loose/acme/en/manual"', (string) $client->getResponse()->getContent());
+
+        foreach (['/loose/@x/en/manual/01-using', '/loose/a%20b/en/manual', '/loose/..x/en/manual/images/shot.png', '/loose/@x/en/manual/01-using.md'] as $path) {
+            $client->request('GET', $path);
+            self::assertResponseStatusCodeSame(404, $path);
+        }
+    }
+
+    public function testA112RendererIsRefusedOnAPageWithAContext(): void
+    {
+        self::ensureKernelShutdown();
+        $client = self::createClient(['renderer' => true], ['PHP_AUTH_USER' => 'alice', 'PHP_AUTH_PW' => 'x']);
+
+        $client->request('GET', '/en/manual/01-using');
+        self::assertResponseIsSuccessful('without a context the old renderer still serves the default root');
+        self::assertStringContainsString('host-rendered 01-using', (string) $client->getResponse()->getContent());
+
+        $client->request('GET', '/customers/en/manual/01-using');
+        self::assertResponseStatusCodeSame(500, 'never served without its section\'s links');
     }
 
     /**

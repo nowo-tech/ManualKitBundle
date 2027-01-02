@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\ManualKitBundle\Tests\Unit\Routing;
 
 use InvalidArgumentException;
+use Nowo\ManualKitBundle\Routing\InvalidLinkContextValueException;
 use Nowo\ManualKitBundle\Routing\ManualLinkContext;
 use Nowo\ManualKitBundle\Routing\RequestAttributeLinkContextResolver;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -99,6 +100,25 @@ final class ManualLinkContextTest extends TestCase
         self::assertSame('/organizations/' . self::ORG_A, $resolver->linkContext($a)?->prefix);
         $b = new Request([], [], ['_manual_link_context' => '/tenants/{id}/help', 'id' => 42]);
         self::assertSame('/tenants/42/help', $resolver->linkContext($b)?->prefix);
+    }
+
+    public function testAFilledValueThatMakesNoSafePrefixIsTheRequestsFault(): void
+    {
+        $resolver = new RequestAttributeLinkContextResolver();
+
+        try {
+            $resolver->linkContext(new Request([], [], ['_manual_link_context' => '/organizations/{organization}', 'organization' => '@x']));
+            self::fail('refused');
+        } catch (InvalidLinkContextValueException $e) {
+            self::assertInstanceOf(InvalidArgumentException::class, $e->getPrevious());
+        }
+
+        try {
+            $resolver->linkContext(new Request([], [], ['_manual_link_context' => '/a b']));
+            self::fail('refused');
+        } catch (InvalidArgumentException $e) {
+            self::assertNotInstanceOf(InvalidLinkContextValueException::class, $e, 'a static value is the host\'s error');
+        }
     }
 
     /**

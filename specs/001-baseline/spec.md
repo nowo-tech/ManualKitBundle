@@ -206,7 +206,8 @@ listed in "On this page", and translation commands skip it.
   every link, image, redirect and anchor map of the page carries it, and the rendering cache key holds it, so no
   section or tenant is served another one's rendering. Built per request, never kept in a service; without a context
   the links and cache keys are those of 1.19. A renderer that is not link-context aware is refused for a page with a
-  context.
+  context. Context renderings live `CONTEXT_TTL` (1 h); a placeholder value from the URL that makes no safe prefix is a
+  404; the host authorizes the section segment before the manual (ZVZ-1, ZVZ-2).
 
 ### Assets
 
@@ -254,7 +255,7 @@ listed in "On this page", and translation commands skip it.
 ## Success criteria
 
 - **SC-001** 100% PHP line coverage gate (`make release-check`), TypeScript coverage gate ≥ 90% (100% today).
-- **SC-002** Every file of `git ls-files src` (110: 102 production files and 8 test files) is mapped in
+- **SC-002** Every file of `git ls-files src` (111: 103 production files and 8 test files) is mapped in
   [`code-inventory.md`](code-inventory.md); no `FR-SRC-*` placeholder.
 - **SC-003** Invalid configuration fails the container compile with a message naming the path (`BundleBootTest`,
   `ConfigurationTest`).

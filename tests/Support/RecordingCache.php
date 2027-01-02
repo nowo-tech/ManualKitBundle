@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace Nowo\ManualKitBundle\Tests\Support;
 
 use Override;
-use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Contracts\Cache\CacheInterface;
-use Symfony\Contracts\Cache\ItemInterface;
+
+use function array_key_exists;
 
 /**
- * 1.20: an array cache that records the keys asked for and how many values it computed (link context tests).
+ * 1.20: an in-memory cache that records the keys asked for, how many values it computed and the lifetime each
+ * computed entry asked for (link context tests).
  */
 final class RecordingCache implements CacheInterface
 {
@@ -19,12 +20,11 @@ final class RecordingCache implements CacheInterface
 
     public int $computed = 0;
 
-    private readonly ArrayAdapter $inner;
+    /** @var array<string, int|null> key => seconds given to expiresAfter() */
+    public array $ttls = [];
 
-    public function __construct()
-    {
-        $this->inner = new ArrayAdapter();
-    }
+    /** @var array<string, mixed> */
+    private array $values = [];
 
     /**
      * @param array<mixed>|null $metadata
@@ -33,17 +33,22 @@ final class RecordingCache implements CacheInterface
     public function get(string $key, callable $callback, ?float $beta = null, ?array &$metadata = null): mixed
     {
         $this->keys[] = $key;
-
-        return $this->inner->get($key, function (ItemInterface $item, bool &$save) use ($callback): mixed {
+        if (!array_key_exists($key, $this->values)) {
             ++$this->computed;
+            $item               = new RecordingCacheItem($key);
+            $save               = true;
+            $this->values[$key] = $callback($item, $save);
+            $this->ttls[$key]   = $item->ttl;
+        }
 
-            return $callback($item, $save);
-        }, $beta, $metadata);
+        return $this->values[$key];
     }
 
     #[Override]
     public function delete(string $key): bool
     {
-        return $this->inner->delete($key);
+        unset($this->values[$key]);
+
+        return true;
     }
 }

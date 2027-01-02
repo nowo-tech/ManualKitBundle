@@ -85,6 +85,9 @@ final readonly class ManualRenderer implements LinkContextAwareManualRendererInt
     /** 1.17: the route of a localized image, `images/{locale}/{file}` ({@see ManualRoot::routeName()} names it in other roots). */
     public const string IMAGE_LOCALE_ROUTE = 'nowo_manual_image_locale';
 
+    /** 1.20 (audit ZVZ-1): lifetime of a rendering under a link context (a prefix may hold a tenant segment). */
+    public const int CONTEXT_TTL = 3600;
+
     /** Bumped when the rendered markup or the cached object changes, so cached chapters are rebuilt. */
     private const string VERSION = '3';
 
@@ -165,7 +168,7 @@ final readonly class ManualRenderer implements LinkContextAwareManualRendererInt
 
         // @igor-ignore - the cache calls the closure synchronously; nothing outlives this call
         return $this->cache->get($key, function (ItemInterface $item) use ($chapter, $reader, $recent, $links): RenderedManualChapter {
-            $item->expiresAfter($recent ? 2 : 86400);
+            $item->expiresAfter($recent ? 2 : ($links instanceof ManualLinkContext ? self::CONTEXT_TTL : 86400));
 
             return $this->build($chapter, $reader, $links);
         });
